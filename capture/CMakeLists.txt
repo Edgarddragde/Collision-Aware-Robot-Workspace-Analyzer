@@ -11,6 +11,7 @@ add_library(capture_core
     src/point_cloud.cpp
     src/run_id.cpp
     src/reconstruct.cpp
+    src/calibrate.cpp
     src/sample_cloud.cpp
 )
 target_include_directories(capture_core PUBLIC src)

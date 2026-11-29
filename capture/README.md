@@ -38,6 +38,9 @@ Produces two executables in `build/`:
 # Reconstruct from an image directory (see capture procedure in capture-format.md)
 ./build/capture --images ../path/to/images --out /tmp/out.ply
 
+# Reconstruct with calibrated intrinsics (recommended, see Calibration below)
+./build/capture --images ../path/to/images --calib intrinsics.txt --out /tmp/out.ply
+
 # Emit the known sample cloud instead of reconstructing (to validate the AWS pipeline)
 ./build/capture --sample --out /tmp/sample.ply
 ```
@@ -45,6 +48,37 @@ Produces two executables in `build/`:
 The program prints the generated run ID and the point count. The `--sample` mode exists
 so the AWS → notification → dashboard → retrieval path can be validated before
 reconstruction is reliable (architecture Section 1, build order).
+
+## Capture images from a camera (macOS)
+
+`tools/capture_images.sh` grabs a sequence from a macOS camera with ffmpeg. List
+cameras with `ffmpeg -f avfoundation -list_devices true -i ""`, then:
+
+```bash
+tools/capture_images.sh /tmp/scene 30 1 2.5   # 30 images, camera 1, every 2.5s
+```
+
+Move the camera slowly in small steps around a textured, well-lit, stationary scene.
+Dark or blurry frames contribute nothing, so favor good light and steady motion.
+
+## Calibration
+
+Measures the camera's true intrinsics (focal length, principal point, lens
+distortion) so reconstruction geometry is correct instead of assumed.
+
+```bash
+# 1. Capture 15-20 shots of a 9x6-inner-corner checkerboard at varied angles.
+tools/capture_images.sh /tmp/calib 20 1 2.5
+
+# 2. Solve and save intrinsics (aim for RMS reprojection error < 1 px).
+./build/capture --calibrate /tmp/calib --calib-out intrinsics.txt --cols 9 --rows 6
+
+# 3. Reconstruct with them.
+./build/capture --images /tmp/scene --calib intrinsics.txt --out /tmp/out.ply
+```
+
+Calibration is done once per camera and the file reused. See `capture-format.md` for
+details and the expected effect on point count.
 
 ## Test
 
@@ -86,6 +120,9 @@ the artifact contract.
 
 ## Status
 
-Scaffold. `reconstructFromImages` implements a working feature-match → essential-matrix
-→ triangulation pipeline over the image sequence. Treat its output as relative-scale
-geometry until a reference object is added (see `capture-format.md`).
+Working MVP scaffold. `reconstructFromImages` implements feature-match → essential-matrix
+→ pose → triangulation across consecutive image pairs, with optional calibrated
+intrinsics (undistortion) and statistical outlier removal. The output is sparse,
+relative-scale geometry (no bundle adjustment or dense MVS yet); treat it as such until
+a reference object and denser reconstruction are added. Verified end to end on both
+synthetic scenes and real iPhone (Continuity Camera) captures.

@@ -94,16 +94,56 @@ the warning region.
 The C++ `CaptureService` turns the image sequence into the PLY above:
 
 1. Load the image sequence in order.
-2. Detect and describe features per image (ORB or SIFT).
-3. Match features between overlapping image pairs; filter with the fundamental matrix
+2. Detect and describe features per image (ORB).
+3. Match features between overlapping image pairs; filter with the essential matrix
    (RANSAC).
-4. Estimate relative camera poses (essential matrix → recover pose) using assumed or
-   calibrated intrinsics.
+4. Estimate relative camera poses (essential matrix → recover pose) using calibrated
+   intrinsics when available, else assumed intrinsics.
 5. Triangulate matched points into 3D.
-6. Write the resulting points to `<runId>.ply`.
+6. Remove statistical outliers (points far from their nearest neighbors).
+7. Write the resulting points to `<runId>.ply`.
 
 A nonempty, bounded cloud is the success bar for the MVP; dense/accurate
 reconstruction is a later refinement.
+
+### Camera calibration (optional but recommended)
+
+Assumed intrinsics (`focal = 1.2 × image width`, principal point at center) give only
+rough geometry. Calibrating the camera once with a checkerboard measures the true
+focal length, principal point, and lens distortion, and the reconstruction then
+undistorts each frame before matching.
+
+Procedure:
+
+1. Display a checkerboard (9×6 inner corners) full-screen, or print one.
+2. Capture 15–20 shots of it at varied angles, tilts, and distances, the whole board
+   visible and in focus in each.
+3. Solve and save the intrinsics:
+
+   ```bash
+   ./build/capture --calibrate <checkerboard_images_dir> \
+       --calib-out intrinsics.txt --cols 9 --rows 6
+   ```
+
+   A good result reports an RMS reprojection error below ~1 px. Reuse the file for
+   every capture from that camera.
+4. Reconstruct with calibration:
+
+   ```bash
+   ./build/capture --images <scene_dir> --calib intrinsics.txt --out out.ply
+   ```
+
+Calibration often yields *fewer* points than the assumed-intrinsics run, because the
+stricter, geometrically correct model rejects matches that were only consistent under
+the wrong focal length. Fewer, correct points is the intended outcome.
+
+### Statistical outlier removal
+
+After triangulation, points whose mean distance to their k nearest neighbors exceeds
+the global average by more than a set number of standard deviations are dropped. This
+removes the stray mismatched points the two-view pipeline produces. Defaults: k = 8,
+2.0 standard deviations. It is conservative by design so it does not eat real
+structure.
 
 ## Sample cloud fixture
 

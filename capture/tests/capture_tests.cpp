@@ -1,5 +1,6 @@
 // Lightweight assertion tests for the capture core. No external test framework so
 // the C++ side has zero extra dependencies beyond OpenCV. Run via ctest.
+#include "calibrate.hpp"
 #include "point_cloud.hpp"
 #include "reconstruct.hpp"
 #include "run_id.hpp"
@@ -93,6 +94,57 @@ int main() {
             threw = true;
         }
         check(threw, "reconstruction requires >= 2 images");
+    }
+
+    // Statistical outlier removal drops a lone far point and keeps a tight cluster.
+    {
+        std::vector<capture::Point3> pts;
+        // A compact 3x3x3 grid of nearby points.
+        for (int x = 0; x < 3; ++x)
+            for (int y = 0; y < 3; ++y)
+                for (int z = 0; z < 3; ++z)
+                    pts.push_back({static_cast<float>(x) * 0.1f,
+                                   static_cast<float>(y) * 0.1f,
+                                   static_cast<float>(z) * 0.1f});
+        const std::size_t clusterSize = pts.size();
+        pts.push_back({100.0f, 100.0f, 100.0f}); // obvious outlier
+
+        const auto kept = capture::removeStatisticalOutliers(pts, 8, 2.0);
+        check(kept.size() == clusterSize, "outlier removal drops the lone far point");
+
+        bool outlierGone = true;
+        for (const auto& p : kept) {
+            if (p.x > 50.0f) {
+                outlierGone = false;
+            }
+        }
+        check(outlierGone, "the far outlier is not in the kept set");
+    }
+
+    // Outlier removal is a no-op when there are too few points to form neighbors.
+    {
+        std::vector<capture::Point3> few{{0, 0, 0}, {1, 1, 1}};
+        const auto kept = capture::removeStatisticalOutliers(few, 8, 2.0);
+        check(kept.size() == few.size(), "outlier removal leaves tiny clouds unchanged");
+    }
+
+    // Intrinsics write/read round-trips.
+    {
+        capture::CameraIntrinsics k;
+        k.fx = 1234.5; k.fy = 1230.1; k.cx = 960.0; k.cy = 540.0;
+        k.imageWidth = 1920; k.imageHeight = 1080;
+        k.rmsReprojectionError = 0.42; k.imagesUsed = 12;
+        k.distCoeffs = {0.1, -0.2, 0.001, 0.002, 0.05};
+
+        const std::string path = tempPlyPath();
+        check(capture::writeIntrinsics(k, path), "writeIntrinsics succeeds");
+        const capture::CameraIntrinsics b = capture::readIntrinsics(path);
+        check(b.fx == k.fx && b.fy == k.fy && b.cx == k.cx && b.cy == k.cy,
+              "intrinsics round-trip preserves fx/fy/cx/cy");
+        check(b.distCoeffs.size() == k.distCoeffs.size(),
+              "intrinsics round-trip preserves distortion count");
+        check(b.valid(), "round-tripped intrinsics are valid");
+        std::remove(path.c_str());
     }
 
     if (g_failures == 0) {

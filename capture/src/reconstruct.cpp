@@ -2,6 +2,7 @@
 #include "run_id.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <stdexcept>
 
@@ -57,6 +58,60 @@ static void appendTriangulated(const cv::Mat& P0, const cv::Mat& P1,
     }
 }
 
+std::vector<Point3> removeStatisticalOutliers(const std::vector<Point3>& points,
+                                               int neighbors,
+                                               double stdDevMultiplier) {
+    const std::size_t n = points.size();
+    if (neighbors < 1 || n < static_cast<std::size_t>(neighbors) + 1) {
+        return points;
+    }
+
+    // Mean distance from each point to its k nearest neighbors (brute force; point
+    // counts here are small, in the hundreds).
+    std::vector<double> meanDist(n, 0.0);
+    for (std::size_t i = 0; i < n; ++i) {
+        std::vector<double> d;
+        d.reserve(n - 1);
+        for (std::size_t j = 0; j < n; ++j) {
+            if (i == j) {
+                continue;
+            }
+            const double dx = points[i].x - points[j].x;
+            const double dy = points[i].y - points[j].y;
+            const double dz = points[i].z - points[j].z;
+            d.push_back(std::sqrt(dx * dx + dy * dy + dz * dz));
+        }
+        std::nth_element(d.begin(), d.begin() + neighbors, d.end());
+        double sum = 0.0;
+        for (int k = 0; k < neighbors; ++k) {
+            sum += d[k];
+        }
+        meanDist[i] = sum / neighbors;
+    }
+
+    // Global mean and standard deviation of those per-point means.
+    double gsum = 0.0;
+    for (double m : meanDist) {
+        gsum += m;
+    }
+    const double gmean = gsum / n;
+    double var = 0.0;
+    for (double m : meanDist) {
+        var += (m - gmean) * (m - gmean);
+    }
+    const double gstd = std::sqrt(var / n);
+    const double threshold = gmean + stdDevMultiplier * gstd;
+
+    std::vector<Point3> kept;
+    kept.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (meanDist[i] <= threshold) {
+            kept.push_back(points[i]);
+        }
+    }
+    return kept;
+}
+
 PointCloud reconstructFromImages(const std::vector<std::string>& imagePaths,
                                  const ReconstructOptions& opts) {
     if (imagePaths.size() < 2) {
@@ -80,15 +135,34 @@ PointCloud reconstructFromImages(const std::vector<std::string>& imagePaths,
         }
         readAny = true;
 
-        // Assumed intrinsics centered on the image, focal from image width.
-        const double f = opts.focalAsImageWidthFraction * img0.cols;
-        const double cx = img0.cols / 2.0;
-        const double cy = img0.rows / 2.0;
+        // Intrinsics: use calibrated values when supplied, else assumed.
         cv::Mat K = cv::Mat::eye(3, 3, CV_64F);
-        K.at<double>(0, 0) = f;
-        K.at<double>(1, 1) = f;
-        K.at<double>(0, 2) = cx;
-        K.at<double>(1, 2) = cy;
+        cv::Mat distCoeffs;
+        if (opts.fx > 0 && opts.fy > 0) {
+            K.at<double>(0, 0) = opts.fx;
+            K.at<double>(1, 1) = opts.fy;
+            K.at<double>(0, 2) = opts.cx;
+            K.at<double>(1, 2) = opts.cy;
+            if (!opts.distCoeffs.empty()) {
+                distCoeffs = cv::Mat(opts.distCoeffs).clone();
+            }
+        } else {
+            const double f = opts.focalAsImageWidthFraction * img0.cols;
+            K.at<double>(0, 0) = f;
+            K.at<double>(1, 1) = f;
+            K.at<double>(0, 2) = img0.cols / 2.0;
+            K.at<double>(1, 2) = img0.rows / 2.0;
+        }
+
+        // When calibrated with distortion, undistort both frames so the pinhole model
+        // used by findEssentialMat holds.
+        if (!distCoeffs.empty()) {
+            cv::Mat u0, u1;
+            cv::undistort(img0, u0, K, distCoeffs);
+            cv::undistort(img1, u1, K, distCoeffs);
+            img0 = u0;
+            img1 = u1;
+        }
 
         std::vector<cv::KeyPoint> kp0, kp1;
         cv::Mat des0, des1;
@@ -151,6 +225,11 @@ PointCloud reconstructFromImages(const std::vector<std::string>& imagePaths,
 
     if (!readAny) {
         throw std::runtime_error("no readable images in the input sequence");
+    }
+
+    if (opts.outlierRemovalEnabled) {
+        cloud.points = removeStatisticalOutliers(
+            cloud.points, opts.outlierNeighbors, opts.outlierStdDevMultiplier);
     }
     return cloud;
 }
