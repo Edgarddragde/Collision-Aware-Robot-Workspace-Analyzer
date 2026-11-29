@@ -14,6 +14,13 @@ render the capture and warn when observed points enter a configured region.
 - [Capture artifact format](docs/architecture/capture-format.md) — the shared contract
   (run ID, S3 key, point-cloud format, notification payload, warning region).
 
+## Code
+
+- [`capture/`](capture/README.md) — C++ / OpenCV camera capture and point-cloud
+  reconstruction (story 1), with calibration and outlier removal.
+- [`aws/`](aws/README.md) — Java module for S3 upload (story 2) and the IoT Core
+  notification Lambda (story 3). Code and config only; not yet deployed.
+
 The original proposal this architecture follows is
 [`final-project/UPDATED.md`](../5100-requirements/docs/final-project/UPDATED.md).
 
