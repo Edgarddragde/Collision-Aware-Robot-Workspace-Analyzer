@@ -125,7 +125,7 @@ classDiagram
 
 | Story | Classes |
 |---|---|
-| 1 Reconstruct point cloud | `CaptureService` (C++, external), produces a file read by `PointCloud.fromPly` |
+| 1 Reconstruct point cloud | `CaptureService` (C++ / OpenCV, external), produces a file read by `PointCloud.fromPly` |
 | 2 Save to S3 | `CaptureUploader` (external to this diagram), writes key from `CaptureMeta.keyFor` |
 | 3 Announce a saved capture | `NotifyLambda` (external), payload consumed by `CaptureSubscriber` |
 | 4 Display a new capture | `CaptureSubscriber`, `S3CaptureLoader`, `PointCloudView`, `Dashboard` |

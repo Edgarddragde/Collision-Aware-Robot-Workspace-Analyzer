@@ -12,9 +12,13 @@ a defined contract, so the two of us can work in parallel and meet at documented
 
 A RealSense depth camera captures a 3D point cloud of a robot workspace. Each capture
 is saved to AWS with a run ID. After a capture is saved, the system notifies clients,
-which retrieve the point cloud, render it, and check whether any observed points fall
-inside a configured warning region. If points are inside the region, the client
-highlights them and shows an obstacle-proximity warning.
+A standard RGB camera (initially a laptop/Mac camera) records a sequence of images
+while moving around a stationary scene. An OpenCV reconstruction pipeline turns that
+image sequence into a 3D point cloud. Each capture is saved to AWS with a run ID.
+After a capture is saved, the system notifies clients, which retrieve the point cloud,
+render it, and check whether any observed points fall inside a configured warning
+region. If points are inside the region, the client highlights them and shows an
+obstacle-proximity warning.
 
 Two client paths exist:
 
@@ -22,23 +26,47 @@ Two client paths exist:
   as it arrives.
 - **Replay path:** a second client retrieves a past capture by its run ID.
 
+### Build order: validate the pipeline with a sample cloud first (advisor guidance)
+
+Camera reconstruction from a standard RGB camera is the hardest and least certain part
+of the project, so it must not block the AWS integration. Per advisor guidance, the
+team builds in this order:
+
+1. **Validate the full workflow with a known sample point cloud.** A hand-made or
+   downloaded sample `.ply` (committed as a fixture) is uploaded to S3, triggers the
+   Lambda notification over MQTT, is rendered by the dashboard, and is retrievable by
+   run ID. This exercises stories 2–6 end to end without any working camera code.
+2. **Develop the OpenCV reconstruction (story 1) in parallel.** Because it produces the
+   same `.ply` contract the sample used, it drops into the already-validated pipeline
+   when ready. If reconstruction is incomplete at any milestone, the sample cloud keeps
+   the demo working.
+
+Testing and integration are treated as part of each story, not a final isolated step:
+every story below lists how it is verified, and the end-to-end test in Section 9 spans
+the whole chain.
+
+### Capture technique: image-based reconstruction (OpenCV), not a depth camera
+
+The team does not have a RealSense depth camera, so story 1 reconstructs 3D points from
+a **sequence of ordinary RGB images** taken while moving around a stationary scene,
+using **OpenCV** (structure-from-motion / multi-view geometry). This is harder and less
+accurate than a depth sensor and its scale is ambiguous without a reference object, but
+it needs only a standard camera. The output is the same point-cloud contract (Section 6)
+regardless of how the points were produced, so the rest of the system is unaffected by
+the technique.
+
 ### Capture language: C++, not Java (checked)
 
-We want the whole system in Java, but the **camera capture (story 1) stays C++**. The
-Intel RealSense SDK (`librealsense`) ships an official Java wrapper only for
-**Android** (an AAR over JNI); there is no official wrapper for a standard desktop
-JVM. The desktop-supported wrappers are C++, Python, C#/.NET, Node.js, and Unity. The
-only way to drive the camera from desktop Java would be to write and maintain our own
-JNI/JNA binding to the native `librealsense2` library per operating system, which is
-real work for no project benefit.
+We want the whole system in Java, but the **camera capture (story 1) stays C++**.
+OpenCV's structure-from-motion module (`opencv_contrib/sfm`) is C++ only and has no
+Java API, and the reconstruction math is better documented and supported in C++. (The
+same conclusion held for RealSense: its only official Java wrapper is Android-only.)
 
 This does not compromise the "everything in Java" goal in a way that matters: the C++
 capture is one isolated process whose entire job is to produce a point-cloud file and
 upload it to S3. It talks to the rest of the system through S3 and MQTT, not through
 Java calls. **Stories 3–6 (notification, dashboard, warning region, retrieval) are all
-Java**, so every piece a team member writes after the camera is Java. If the team still
-prefers a single language later, the option is a self-written JNI bridge; that is a
-deliberate extension, not part of the MVP.
+Java**, so every piece a team member writes after the camera is Java.
 
 ## 2. Backlog stories mapped to components
 
@@ -47,7 +75,7 @@ in the architecture exists that no story needs.
 
 | # | Story | Component | Primary owner |
 |---|---|---|---|
-| 1 | Reconstruct a point cloud from camera images | `CaptureService` (C++ / RealSense) | Edgard |
+| 1 | Reconstruct a point cloud from camera images | `CaptureService` (C++ / OpenCV, image sequence → PLY) | Edgard |
 | 2 | Save a capture to S3 | `CaptureUploader` → S3 | Edgard |
 | 3 | Announce a saved capture | S3 event → `NotifyLambda` → IoT Core | Together |
 | 4 | Display a new capture | `Dashboard` (MQTT subscribe + S3 fetch + render) | Juan |
@@ -63,8 +91,8 @@ artifacts that satisfy it; Juan consumes them. We own that contract jointly.
 ```mermaid
 graph TB
     subgraph edge["Edge / capture host"]
-        cam["RealSense depth camera"]
-        cap["CaptureService (C++ SDK)<br/>Story 1: reconstruct point cloud"]
+        cam["Standard RGB camera<br/>(laptop / Mac camera)"]
+        cap["CaptureService (C++ / OpenCV)<br/>Story 1: reconstruct point cloud"]
         up["CaptureUploader<br/>Story 2: save to S3"]
     end
 
@@ -80,7 +108,7 @@ graph TB
         replay["ReplayClient<br/>Story 6: retrieve by run ID"]
     end
 
-    cam -->|depth frames| cap
+    cam -->|RGB image sequence| cap
     cap -->|point-cloud file + runId| up
     up -->|PutObject| s3
     s3 -->|ObjectCreated event| lam
@@ -96,9 +124,10 @@ graph TB
 
 ### Container responsibilities
 
-- **CaptureService (C++).** Reads depth frames from the RealSense SDK and reconstructs
-  a point cloud. Assigns a run ID and capture timestamp. Writes a point-cloud file in
-  the agreed format. *Story 1.*
+- **CaptureService (C++).** Records or reads a sequence of RGB images of a stationary
+  scene and reconstructs a point cloud with OpenCV (feature detection and matching,
+  camera pose estimation, triangulation). Assigns a run ID and capture timestamp.
+  Writes a point-cloud file in the agreed PLY format. *Story 1.*
 - **CaptureUploader.** Uploads the point-cloud file to S3 under a predictable key
   derived from the run ID. May be part of the capture process or a thin adjacent
   step. *Story 2.*
@@ -162,15 +191,15 @@ graph TB
 
 ```mermaid
 sequenceDiagram
-    participant Cam as RealSense camera
+    participant Cam as RGB camera
     participant Cap as CaptureService
     participant S3 as Amazon S3
     participant Lam as NotifyLambda
     participant IoT as IoT Core (MQTT)
     participant Dash as Dashboard
 
-    Cam->>Cap: depth frames
-    Cap->>Cap: reconstruct point cloud, assign runId + timestamp (story 1)
+    Cam->>Cap: RGB image sequence
+    Cap->>Cap: reconstruct point cloud (OpenCV), assign runId + timestamp (story 1)
     Cap->>S3: PutObject captures/<runId>.ply (story 2)
     S3-->>Lam: ObjectCreated event
     Lam->>IoT: publish {runId, key} to captures/new (story 3)
@@ -219,7 +248,7 @@ together before implementation starts.
 
 | Concern | Choice | Reason |
 |---|---|---|
-| Depth capture | RealSense C++ SDK | Only officially supported desktop SDK; no desktop-JVM Java wrapper exists (Section 1). |
+| Depth capture | Standard RGB camera + OpenCV | No depth camera available; reconstruct from an image sequence (Section 1). |
 | Point-cloud store | Amazon S3 | Large unstructured payload; one source both clients read. |
 | Capture notification | S3 event → Lambda → IoT Core | Decouples capture from notification; event-driven. |
 | Client transport in | MQTT (IoT Core) | Asynchronous push of "new capture" fits a live dashboard. |
@@ -243,8 +272,13 @@ together before implementation starts.
 
 ## 9. Testing strategy
 
-- **Story 1:** given a known depth scene (or a fixture), the capture produces a
-  point-cloud file with the expected point count and bounds.
+- **Story 1:** given a bundled sequence of images of a stationary scene, the
+  reconstruction produces a nonempty PLY file in the agreed format, loadable by the
+  dashboard. The documented capture procedure (how many images, camera motion) lives in
+  [`capture-format.md`](./capture-format.md). Because reconstruction quality is
+  uncertain, the pipeline is also validated independently with a committed **sample
+  cloud** (see build order in Section 1), so stories 2–6 are testable before story 1 is
+  finished.
 - **Story 2:** an uploaded capture appears in S3 under the key derived from its run ID.
 - **Story 3:** an `ObjectCreated` event produces exactly one notification naming that
   run ID and key.
@@ -261,8 +295,10 @@ together before implementation starts.
 
 - AWS account: course-provided or team-owned.
 - Exact point-cloud file format and PLY vs CSV (Section 6).
-- RealSense device availability for the demo vs. recorded fixtures.
-- Capture language confirmed C++ (Section 1): a desktop-Java RealSense binding is not
-  officially supported. Revisit only if the team wants to invest in a JNI bridge.
+- Capture technique confirmed: image-based OpenCV reconstruction from a standard
+  camera (Section 1), since no depth camera is available. Reconstruction scale is
+  ambiguous without a reference object; decide whether the demo needs metric scale or
+  only relative geometry.
+- Capture language confirmed C++ (Section 1): OpenCV's SfM module is C++ only.
 - Camera/robot coordinate alignment — only relevant to the robot-arm extension, out of
   MVP scope.

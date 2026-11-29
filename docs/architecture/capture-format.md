@@ -67,3 +67,48 @@ yields the same verdict everywhere.
 A point is "inside the warning region" when every coordinate is within its min/max,
 inclusive of the boundary. The boundary-inclusive rule is what the story 5 boundary
 test checks.
+
+## Capture procedure (story 1 acceptance criterion 3)
+
+How to record images that reconstruct into a usable point cloud with OpenCV. This is
+the documented procedure the dashboard-loadable file depends on.
+
+1. **Scene.** A single stationary object (or small group) on a textured surface. Avoid
+   blank walls, glass, and shiny or repetitive surfaces; feature matching needs visual
+   texture.
+2. **Lighting.** Even, diffuse light. No moving shadows between frames.
+3. **Motion.** Move the camera in an arc around the object, keeping the object centered.
+   Take 20–40 images with roughly 10–15° between viewpoints and generous overlap
+   (each image should share most of its content with its neighbors).
+4. **Constraints.** The object must not move between frames. Keep focus and exposure
+   fixed if the camera allows it.
+5. **Files.** Save as sequentially named images (`img_000.jpg`, `img_001.jpg`, ...) in
+   one input directory passed to the capture program.
+
+Scale is not metric without a reference object of known size in the scene; the MVP
+treats coordinates as relative unless a reference is added. Note this when configuring
+the warning region.
+
+## Reconstruction pipeline (overview)
+
+The C++ `CaptureService` turns the image sequence into the PLY above:
+
+1. Load the image sequence in order.
+2. Detect and describe features per image (ORB or SIFT).
+3. Match features between overlapping image pairs; filter with the fundamental matrix
+   (RANSAC).
+4. Estimate relative camera poses (essential matrix → recover pose) using assumed or
+   calibrated intrinsics.
+5. Triangulate matched points into 3D.
+6. Write the resulting points to `<runId>.ply`.
+
+A nonempty, bounded cloud is the success bar for the MVP; dense/accurate
+reconstruction is a later refinement.
+
+## Sample cloud fixture
+
+`capture/samples/sample_cube.ply` is a known-good point cloud committed for validating
+the AWS → notification → dashboard → retrieval path **before** reconstruction works
+(see architecture Section 1, build order). It is a synthetic cube so tests can assert
+exact bounds and point count.
+
