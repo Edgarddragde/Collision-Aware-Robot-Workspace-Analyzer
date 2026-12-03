@@ -152,3 +152,11 @@ the AWS → notification → dashboard → retrieval path **before** reconstruct
 (see architecture Section 1, build order). It is a synthetic cube so tests can assert
 exact bounds and point count.
 
+`capture/samples/iphone_capture_273.ply` is a **real** 273-point cloud reconstructed
+from an iPhone (Continuity Camera) sequence of a desk scene. Unlike the synthetic cube,
+it has hundreds of scattered points with real depth structure, so the dashboard team
+can develop and test point-cloud rendering against realistic data before the live AWS
+pipeline exists. Its coordinates are relative-scale (uncalibrated run); treat it as
+representative geometry, not metric.
+
+
