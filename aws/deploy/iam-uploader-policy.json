@@ -1,0 +1,12 @@
+{
+  "Version": "2012-10-17",
+  "Comment": "Story 2: least-privilege policy for whatever identity uploads captures. Replace <BUCKET> with the captures bucket name.",
+  "Statement": [
+    {
+      "Sid": "PutCaptureObjects",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::<BUCKET>/captures/*"
+    }
+  ]
+}

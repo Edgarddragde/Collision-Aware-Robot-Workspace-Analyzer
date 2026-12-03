@@ -1,0 +1,22 @@
+{
+  "Version": "2012-10-17",
+  "Comment": "Story 3: least-privilege execution policy for NotifyLambda. Replace <REGION>, <ACCOUNT_ID>, and <BUCKET>. The Lambda reads nothing from S3 for the MVP (the event carries the key); it only publishes to IoT and writes logs.",
+  "Statement": [
+    {
+      "Sid": "PublishCaptureNotifications",
+      "Effect": "Allow",
+      "Action": "iot:Publish",
+      "Resource": "arn:aws:iot:<REGION>:<ACCOUNT_ID>:topic/captures/new"
+    },
+    {
+      "Sid": "Logs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:<REGION>:<ACCOUNT_ID>:*"
+    }
+  ]
+}

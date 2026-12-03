@@ -1,0 +1,17 @@
+ply
+format ascii 1.0
+comment runId sample-cube-0001
+comment capturedAt 2026-11-29T00:00:00Z
+element vertex 8
+property float x
+property float y
+property float z
+end_header
+0 0 0
+0 0 1
+0 1 0
+0 1 1
+1 0 0
+1 0 1
+1 1 0
+1 1 1

@@ -1,0 +1,18 @@
+{
+  "Comment": "Story 3: S3 bucket notification config that triggers NotifyLambda on new .ply objects under captures/. Apply with: aws s3api put-bucket-notification-configuration --bucket <BUCKET> --notification-configuration file://s3-notification.json. Replace <REGION>, <ACCOUNT_ID>, <LAMBDA_NAME>. The Lambda must first grant S3 permission to invoke it (see README step 4).",
+  "LambdaFunctionConfigurations": [
+    {
+      "Id": "capture-saved-notify",
+      "LambdaFunctionArn": "arn:aws:lambda:<REGION>:<ACCOUNT_ID>:function:<LAMBDA_NAME>",
+      "Events": ["s3:ObjectCreated:*"],
+      "Filter": {
+        "Key": {
+          "FilterRules": [
+            { "Name": "prefix", "Value": "captures/" },
+            { "Name": "suffix", "Value": ".ply" }
+          ]
+        }
+      }
+    }
+  ]
+}
