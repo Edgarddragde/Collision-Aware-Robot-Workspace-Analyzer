@@ -8,9 +8,20 @@ import java.util.List;
 
 public class PointCloud {
     private final List<Point3D> points;
+    private final String runId;
 
     public PointCloud(List<Point3D> points) {
+        this(points, null);
+    }
+
+    private PointCloud(List<Point3D> points, String runId) {
         this.points = List.copyOf(points);
+        this.runId = runId;
+    }
+
+    // Returns null when the PLY header does not contain a run ID.
+    public String getRunId() {
+        return runId;
     }
 
     public List<Point3D> getPoints() {
@@ -31,6 +42,7 @@ public class PointCloud {
         boolean inVertices = false;
         boolean endHeader = false;
         int vertexCount = -1;
+        String runId = null;
         List<String> properties = new ArrayList<>();
         String line;
         while ((line = reader.readLine()) != null) {
@@ -38,6 +50,8 @@ public class PointCloud {
             if (parts[0].equals("end_header")) {
                 endHeader = true;
                 break;
+            } else if (parts.length == 3 && parts[0].equals("comment") && parts[1].equals("runId")) {
+                runId = parts[2];
             } else if (parts[0].equals("format")) {
                 ascii = parts.length == 3 && parts[1].equals("ascii") && parts[2].equals("1.0");
             } else if (parts[0].equals("element")) {
@@ -81,6 +95,6 @@ public class PointCloud {
                 throw new IOException("Invalid coordinate at vertex " + i, e);
             }
         }
-        return new PointCloud(points);
+        return new PointCloud(points, runId);
     }
 }
