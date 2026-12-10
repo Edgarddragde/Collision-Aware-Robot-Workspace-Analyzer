@@ -58,10 +58,7 @@ public class CaptureSubscriber implements AutoCloseable {
     }
 
     public void start() throws MqttException {
-        client.connect(options, null, new IMqttActionListener() {
-            public void onSuccess(IMqttToken token) { }
-            public void onFailure(IMqttToken token, Throwable error) { status.accept("MQTT connection failed: " + error.getMessage()); }
-        });
+        client.connect(options).waitForCompletion(10000);
     }
 
     private static javax.net.ssl.SSLSocketFactory socketFactory(Path certificatePath, Path keyPath) throws Exception {

@@ -1,4 +1,8 @@
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FlowLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.InputStream;
@@ -10,19 +14,43 @@ import javax.swing.JLabel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTextField;
+import javax.swing.JFileChooser;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.BorderFactory;
+import javax.swing.JToggleButton;
+import javax.swing.JCheckBox;
 import software.amazon.awssdk.services.s3.S3Client;
 
 public class DashBoard {
+    private static final String DEFAULT_ROBOT_SESSION_ID = "01efc43f54";
     private final JFrame window = new JFrame("Point Cloud");
-    private final JLabel status = new JLabel("Starting...");
+    private final JLabel status = new JLabel("Enter a run ID to retrieve a capture.");
     private final PointCloudView view = new PointCloudView();
-    private final WarningRegion region = ClientConfig.warningRegion();
-    private final JComboBox<String> source = new JComboBox<>(new String[] {"Local sample", "AWS S3", "Live AWS"});
+    private final ReplayClient replay = new ReplayClient(runId -> {
+        try (S3Client s3 = S3Client.create()) {
+            return new S3CaptureLoader(s3, ClientConfig.require("CAPTURE_BUCKET")).load(runId);
+        }
+    });
+    private WarningRegion cameraRegion = ClientConfig.warningRegion().toMillimetres();
+    private PointCloud currentCloud;
+    private PointCloud sourceCloud;
+    private CameraTransform cameraTransform = CameraTransform.identity();
+    private boolean robotPoseReceived;
+    private final JComboBox<String> source = new JComboBox<>(new String[] {"Local file", "AWS S3", "Live AWS"});
     private long latestRequest;
     private CaptureSubscriber subscriber;
+    private RobotStateSubscriber robotSubscriber;
+    private final JLabel robotStatus = new JLabel("Robot: disconnected; waiting for pose");
+    private final JLabel captureDetails = new JLabel("No capture loaded");
+    private final JLabel viewTitle = new JLabel("Workspace view");
+    private final JLabel robotJoints = new JLabel("Waiting for joint data");
+    private boolean robotConnecting;
     private boolean liveMode;
     private boolean connecting;
 
@@ -32,7 +60,6 @@ public class DashBoard {
                 DashBoard dashboard = new DashBoard();
                 dashboard.window.setVisible(true);
                 if (args.length > 0 && args[0].equals("--aws")) dashboard.enableLive();
-                else dashboard.loadLocal(args.length > 0 ? Path.of(args[0]) : Path.of("capture/samples/cow.ply"));
             } catch (Exception e) {
                 javax.swing.JOptionPane.showMessageDialog(null, e.getMessage(), "Dashboard error", javax.swing.JOptionPane.ERROR_MESSAGE);
             }
@@ -43,45 +70,295 @@ public class DashBoard {
         window.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         JTextField input = new JTextField(20);
         JButton retrieve = new JButton("Retrieve");
-        JPanel controls = new JPanel();
-        controls.add(source);
-        controls.add(new JLabel("Run ID / filename:"));
-        controls.add(input);
-        controls.add(retrieve);
-        window.add(controls, BorderLayout.NORTH);
-        window.add(status, BorderLayout.SOUTH);
-        window.add(view, BorderLayout.CENTER);
+        JLabel inputLabel = new JLabel("Run ID:");
+        Color background = new Color(25, 31, 37);
+        Color panelColor = new Color(34, 41, 48);
+        Color textColor = new Color(226, 232, 238);
+        Color muted = new Color(168, 180, 192);
+        window.getContentPane().setBackground(background);
+        JPanel root = new JPanel(new BorderLayout(16, 16));
+        root.setBackground(background);
+        root.setBorder(BorderFactory.createEmptyBorder(20, 24, 20, 24));
+        JScrollPane windowScroll = new JScrollPane(root);
+        windowScroll.setBorder(null);
+        windowScroll.getViewport().setBackground(background);
+        windowScroll.getVerticalScrollBar().setUnitIncrement(20);
+        windowScroll.getHorizontalScrollBar().setUnitIncrement(20);
+        window.setContentPane(windowScroll);
+
+        JPanel header = new JPanel(new BorderLayout());
+        header.setOpaque(false);
+        JLabel title = new JLabel("Workspace monitor");
+        title.setForeground(textColor);
+        title.setFont(title.getFont().deriveFont(Font.BOLD, 24f));
+        JLabel subtitle = new JLabel("Latest capture with the live robot arm overlaid");
+        subtitle.setForeground(muted);
+        JPanel heading = new JPanel(new BorderLayout(0, 4));
+        heading.setOpaque(false);
+        heading.add(title, BorderLayout.NORTH);
+        heading.add(subtitle, BorderLayout.SOUTH);
+        header.add(heading, BorderLayout.WEST);
+        root.add(header, BorderLayout.NORTH);
+
+        JPanel scene = new JPanel(new BorderLayout());
+        scene.setBackground(new Color(17, 22, 27));
+        scene.setPreferredSize(new Dimension(600, 560));
+        JPanel sceneTools = new JPanel(new BorderLayout());
+        sceneTools.setOpaque(false);
+        sceneTools.setBorder(BorderFactory.createEmptyBorder(14, 16, 8, 16));
+        viewTitle.setForeground(textColor);
+        viewTitle.setFont(viewTitle.getFont().deriveFont(Font.BOLD, 14f));
+        sceneTools.add(viewTitle, BorderLayout.WEST);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        buttons.setOpaque(false);
+        JButton reset = new JButton("Reset view");
+        JToggleButton armToggle = new JToggleButton("Hide arm", true);
+        JToggleButton regionToggle = new JToggleButton("Hide region", true);
+        styleButton(reset); styleButton(armToggle); styleButton(regionToggle);
+        reset.addActionListener(event -> view.resetView());
+        armToggle.addActionListener(event -> { view.setArmVisible(armToggle.isSelected()); armToggle.setText(armToggle.isSelected() ? "Hide arm" : "Show arm"); });
+        regionToggle.addActionListener(event -> { view.setRegionVisible(regionToggle.isSelected()); regionToggle.setText(regionToggle.isSelected() ? "Hide region" : "Show region"); });
+        buttons.add(reset); buttons.add(armToggle); buttons.add(regionToggle);
+        sceneTools.add(buttons, BorderLayout.EAST);
+        scene.add(sceneTools, BorderLayout.NORTH);
+        scene.add(view, BorderLayout.CENTER);
+        JLabel legend = new JLabel("● Observed surface     ● In warning region     ● Robot arm");
+        legend.setForeground(muted);
+        legend.setBorder(BorderFactory.createEmptyBorder(12, 16, 16, 16));
+        scene.add(legend, BorderLayout.SOUTH);
+        root.add(scene, BorderLayout.CENTER);
+
+        JPanel sidebar = new JPanel() {
+            @Override public Dimension getPreferredSize() {
+                Dimension size = super.getPreferredSize();
+                return new Dimension(310, size.height);
+            }
+        };
+        sidebar.setOpaque(false);
+        sidebar.setLayout(new BoxLayout(sidebar, BoxLayout.Y_AXIS));
+        status.setForeground(textColor);
+        status.setFont(status.getFont().deriveFont(Font.BOLD, 13f));
+        robotStatus.setForeground(muted);
+        robotJoints.setForeground(textColor);
+        captureDetails.setForeground(textColor);
+        sidebar.add(card("Proximity", panelColor, status));
+        sidebar.add(Box.createVerticalStrut(12));
+        JButton connectRobot = new JButton("Retry robot connection");
+        styleButton(connectRobot);
+        styleButton(retrieve);
+        retrieve.setBackground(new Color(250, 193, 48));
+        retrieve.setForeground(new Color(28, 32, 35));
+        source.setBackground(new Color(43, 51, 59));
+        source.setForeground(textColor);
+        input.setBackground(new Color(24, 30, 36));
+        input.setForeground(textColor);
+        input.setCaretColor(textColor);
+        connectRobot.addActionListener(event -> connectRobot());
+        sidebar.add(card("Robot arm", panelColor, robotStatus, robotJoints, connectRobot));
+        sidebar.add(Box.createVerticalStrut(12));
+        sidebar.add(card("Capture", panelColor, captureDetails));
+        sidebar.add(Box.createVerticalStrut(12));
+        JTextField[] regionInputs = new JTextField[6];
+        double[] bounds = {cameraRegion.getXMin(), cameraRegion.getXMax(), cameraRegion.getYMin(),
+            cameraRegion.getYMax(), cameraRegion.getZMin(), cameraRegion.getZMax()};
+        JPanel regionFields = new JPanel(new java.awt.GridLayout(4, 3, 6, 6));
+        regionFields.setOpaque(false);
+        for (String label : new String[] {"Axis (m)", "Min", "Max"}) {
+            JLabel headingLabel = new JLabel(label);
+            headingLabel.setForeground(muted);
+            regionFields.add(headingLabel);
+        }
+        for (int axis = 0; axis < 3; axis++) {
+            JLabel axisLabel = new JLabel(new String[] {"X (side)", "Y (up)", "Z (depth)"}[axis]);
+            axisLabel.setForeground(textColor);
+            regionFields.add(axisLabel);
+            for (int side = 0; side < 2; side++) {
+                int index = axis * 2 + side;
+                regionInputs[index] = new JTextField(Double.toString(bounds[index] / 1000.0), 6);
+                regionInputs[index].setBackground(new Color(24, 30, 36));
+                regionInputs[index].setForeground(textColor);
+                regionInputs[index].setCaretColor(textColor);
+                regionFields.add(regionInputs[index]);
+            }
+        }
+        JLabel regionFeedback = new JLabel(" ");
+        regionFeedback.setForeground(muted);
+        JButton applyRegion = new JButton("Apply region");
+        styleButton(applyRegion);
+        applyRegion.addActionListener(event -> {
+            try {
+                String[] values = new String[regionInputs.length];
+                for (int i = 0; i < values.length; i++) values[i] = regionInputs[i].getText();
+                WarningRegion updated = ClientConfig.parseWarningRegion(String.join(",", values)).toMillimetres();
+                cameraRegion = updated;
+                regionFeedback.setForeground(new Color(123, 213, 150));
+                regionFeedback.setText("Workspace updated");
+                updateWarning();
+            } catch (IllegalArgumentException e) {
+                regionFeedback.setForeground(new Color(255, 130, 115));
+                regionFeedback.setText("<html>Enter finite numbers with min ≤ max.</html>");
+            }
+        });
+        for (JTextField field : regionInputs) field.addActionListener(event -> applyRegion.doClick());
+        sidebar.add(card("Warning region", panelColor, regionFields, applyRegion, regionFeedback));
+        sidebar.add(Box.createVerticalStrut(12));
+        JPanel transformFields = new JPanel(new java.awt.GridLayout(4, 3, 6, 6));
+        transformFields.setOpaque(false);
+        for (String headingText : new String[] {"Axis", "Position m", "Rotation °"}) {
+            JLabel headingLabel = new JLabel(headingText);
+            headingLabel.setForeground(muted);
+            transformFields.add(headingLabel);
+        }
+        JTextField[] transformInputs = new JTextField[6];
+        for (int axis = 0; axis < 3; axis++) {
+            JLabel axisLabel = new JLabel(new String[] {"X", "Y", "Z"}[axis]);
+            axisLabel.setForeground(textColor);
+            transformFields.add(axisLabel);
+            for (int kind = 0; kind < 2; kind++) {
+                int index = kind * 3 + axis;
+                JTextField field = new JTextField("0", 6);
+                field.setBackground(new Color(24, 30, 36));
+                field.setForeground(textColor);
+                field.setCaretColor(textColor);
+                transformInputs[index] = field;
+                transformFields.add(field);
+            }
+        }
+        JCheckBox flipCameraY = new JCheckBox("Camera uses Y down (RealSense)");
+        flipCameraY.setOpaque(false);
+        flipCameraY.setForeground(textColor);
+        JLabel transformFeedback = new JLabel("Identity transform; calibration needed");
+        transformFeedback.setForeground(muted);
+        JButton applyTransform = new JButton("Apply camera transform");
+        styleButton(applyTransform);
+        applyTransform.addActionListener(event -> {
+            try {
+                double[] values = new double[6];
+                for (int i = 0; i < values.length; i++) values[i] = Double.parseDouble(transformInputs[i].getText().trim());
+                CameraTransform updated = new CameraTransform(values[0], values[1], values[2],
+                    values[3], values[4], values[5], flipCameraY.isSelected());
+                PointCloud transformed = sourceCloud == null ? null : sourceCloud.transform(updated).toMillimetres();
+                cameraTransform = updated;
+                if (transformed != null) {
+                    currentCloud = transformed;
+                    view.setPointCloud(currentCloud);
+                    updateWarning();
+                }
+                transformFeedback.setForeground(new Color(123, 213, 150));
+                transformFeedback.setText("Transform applied");
+            } catch (IllegalArgumentException e) {
+                transformFeedback.setForeground(new Color(255, 130, 115));
+                transformFeedback.setText("<html>Enter finite values within range.</html>");
+            }
+        });
+        for (JTextField field : transformInputs) field.addActionListener(event -> applyTransform.doClick());
+        sidebar.add(card("Camera alignment", panelColor, transformFields, flipCameraY, applyTransform, transformFeedback));
+        sidebar.add(Box.createVerticalStrut(12));
+        inputLabel.setForeground(muted);
+        sidebar.add(card("Load a capture", panelColor, source, inputLabel, input, retrieve));
+        sidebar.add(Box.createVerticalGlue());
+        root.add(sidebar, BorderLayout.EAST);
         source.addActionListener(event -> {
+            boolean local = source.getSelectedIndex() == 0;
             boolean live = source.getSelectedIndex() == 2;
-            input.setEnabled(!live);
+            input.setEnabled(!live && !local);
             retrieve.setEnabled(!live);
+            inputLabel.setVisible(!local);
+            input.setVisible(!local);
+            retrieve.setText(local ? "Open PLY..." : "Retrieve");
             if (live) enableLive();
             else {
                 liveMode = false;
                 latestRequest++;
-                status.setText("Enter a run ID or sample filename to retrieve a capture.");
+                status.setText(local ? "Choose a local PLY capture." : "Enter a run ID to retrieve a capture.");
             }
         });
         retrieve.addActionListener(event -> {
+            if (source.getSelectedIndex() == 0) {
+                chooseLocalFile();
+                return;
+            }
             String id = input.getText().trim();
             if (id.isEmpty()) {
-                status.setText("Enter a run ID or sample filename.");
-            } else if (source.getSelectedIndex() == 0) {
-                if (!id.matches("[a-zA-Z0-9_-]+")) {
-                    status.setText("Use letters, numbers, underscores, or hyphens for sample filenames.");
-                } else loadLocal(Path.of("capture/samples", id + ".ply"));
+                status.setText("Enter a run ID.");
             } else loadAws(id);
         });
         input.addActionListener(event -> retrieve.doClick());
-        window.setSize(800, 600);
+        inputLabel.setVisible(false);
+        input.setVisible(false);
+        retrieve.setText("Open PLY...");
+        status.setText("Choose a local PLY capture.");
+        updateWarning();
+        window.setSize(1200, 800);
+        window.setMinimumSize(new Dimension(760, 560));
         window.setLocationRelativeTo(null);
         window.addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent event) {
                 if (subscriber != null) {
                     try { subscriber.close(); } catch (Exception ignored) { }
                 }
+                if (robotSubscriber != null) {
+                    try { robotSubscriber.close(); } catch (Exception ignored) { }
+                }
             }
         });
+        connectRobot();
+    }
+
+    private void connectRobot() {
+        if (robotSubscriber != null || robotConnecting) return;
+        robotConnecting = true;
+        robotStatus.setText("Robot: connecting; waiting for pose");
+        new SwingWorker<RobotStateSubscriber, Void>() {
+            protected RobotStateSubscriber doInBackground() throws Exception {
+                String broker = System.getenv().getOrDefault("ROBOT_MQTT_BROKER", "wss://broker.hivemq.com:8884/mqtt");
+                String sessionId = System.getenv().getOrDefault("ROBOT_SESSION_ID", DEFAULT_ROBOT_SESSION_ID);
+                String topic = System.getenv().getOrDefault("ROBOT_MQTT_TOPIC", "rover/play/" + sessionId + "/pose/state");
+                RobotStateSubscriber created = new RobotStateSubscriber(broker, topic,
+                    message -> SwingUtilities.invokeLater(() -> updateRobotPose(message)),
+                    message -> SwingUtilities.invokeLater(() -> robotStatus.setText("Robot: " + message
+                        + (robotPoseReceived ? "; last pose may be stale" : "; waiting for pose"))));
+                try { created.start(); return created; }
+                catch (Exception e) { created.close(); throw e; }
+            }
+            protected void done() {
+                robotConnecting = false;
+                try { robotSubscriber = get(); }
+                catch (Exception e) { robotStatus.setText("Robot connection failed: " + causeMessage(e) + "; waiting for pose"); }
+            }
+        }.execute();
+    }
+
+    private void updateRobotPose(String message) {
+        try {
+            RobotPose pose = RobotPose.fromJson(message);
+            view.setRobotOverlay(pose.warningRegion(0.1).toMillimetres());
+            String[] names = {"Base", "Shoulder", "Elbow", "Wrist 1", "Wrist 2", "Wrist 3"};
+            StringBuilder joints = new StringBuilder("<html>");
+            for (int i = 0; i < names.length; i++) {
+                joints.append(names[i]).append(": ").append(String.format(java.util.Locale.ROOT, "%.1f°", Math.toDegrees(pose.joints()[i]))).append("<br>");
+            }
+            robotJoints.setText(joints.append("</html>").toString());
+            robotPoseReceived = true;
+            robotStatus.setText("Robot: arm tracking (shared axes assumed)");
+            updateWarning();
+        } catch (Exception e) {
+            robotStatus.setText("Robot: invalid pose: " + e.getMessage()
+                + (robotPoseReceived ? "; last pose may be stale" : "; waiting for pose"));
+        }
+    }
+
+    private void updateWarning() {
+        WarningRegion region = cameraRegion;
+        if (currentCloud == null) {
+            view.setWarningResult(region, new ProximityResult(java.util.List.of()));
+            return;
+        }
+        ProximityResult result = replay.analyze(currentCloud, region);
+        view.setWarningResult(region, result);
+        status.setForeground(result.hasWarning() ? new Color(255, 130, 115) : new Color(123, 213, 150));
+        status.setText(result.hasWarning()
+            ? "WARNING: " + result.getFlaggedCount() + " points in region" : "No points in warning region");
     }
 
     private void enableLive() {
@@ -119,24 +396,27 @@ public class DashBoard {
     }
 
     private void loadAws(String runId) {
-        load(runId, () -> {
-            try (S3Client s3 = S3Client.create()) {
-                return new S3CaptureLoader(s3, ClientConfig.require("CAPTURE_BUCKET")).load(runId);
-            }
-        });
+        load(runId, () -> replay.retrieve(runId));
     }
 
-    private void loadLocal(Path path) {
-        load(null, () -> {
-            try (InputStream input = Files.newInputStream(path)) { return PointCloud.fromPly(input); }
-        });
+    private void chooseLocalFile() {
+        Path samples = Path.of("capture", "samples");
+        if (!Files.isDirectory(samples)) samples = Path.of("..", "capture", "samples");
+        JFileChooser chooser = Files.isDirectory(samples) ? new JFileChooser(samples.toFile()) : new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter("PLY point clouds", "ply"));
+        if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) {
+            Path path = chooser.getSelectedFile().toPath();
+            load(path.getFileName().toString(), () -> {
+                try (InputStream input = Files.newInputStream(path)) { return PointCloud.fromPly(input); }
+            });
+        }
     }
 
     private interface CloudSource { PointCloud read() throws Exception; }
 
     private void load(String runId, CloudSource source) {
         long request = ++latestRequest;
-        status.setText("Loading " + (runId == null ? "local capture" : runId) + "...");
+        status.setText("Loading " + runId + "...");
         new SwingWorker<PointCloud, Void>() {
             protected PointCloud doInBackground() throws Exception { return source.read(); }
             protected void done() {
@@ -144,17 +424,54 @@ public class DashBoard {
                 try {
                     PointCloud cloud = get();
                     if (cloud.size() == 0) throw new IllegalArgumentException("The point cloud is empty");
-                    ProximityResult result = new ProximityAnalyzer().analyze(cloud, region);
-                    view.setPointCloud(cloud);
-                    view.setWarningResult(region, result);
-                    String id = runId != null ? runId : cloud.getRunId() != null ? cloud.getRunId() : "Unknown";
-                    status.setText("Run ID: " + id + " | " + (result.hasWarning()
-                        ? "WARNING: " + result.getFlaggedCount() + " points in region" : "SAFE: no points in region"));
+                    PointCloud transformed = cloud.transform(cameraTransform).toMillimetres();
+                    sourceCloud = cloud;
+                    currentCloud = transformed;
+                    viewTitle.setText("Run " + runId);
+                    captureDetails.setText("<html>Run: " + escapeHtml(runId) + "<br>Points: " + cloud.size() + "</html>");
+                    view.setPointCloud(currentCloud);
+                    updateWarning();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt(); status.setText("Loading was interrupted");
                 } catch (Exception e) { status.setText("Could not load or display capture: " + causeMessage(e)); }
             }
         }.execute();
+    }
+
+    private static JPanel card(String title, Color color, java.awt.Component... components) {
+        JPanel panel = new JPanel() {
+            @Override public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
+        panel.setBackground(color);
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        panel.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
+        panel.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        JLabel heading = new JLabel(title);
+        heading.setForeground(new Color(168, 180, 192));
+        heading.setFont(heading.getFont().deriveFont(Font.BOLD, 13f));
+        panel.add(heading);
+        panel.add(Box.createVerticalStrut(10));
+        for (java.awt.Component component : components) {
+            if (component instanceof javax.swing.JComponent c) c.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+            panel.add(component);
+            panel.add(Box.createVerticalStrut(8));
+        }
+        return panel;
+    }
+
+    private static void styleButton(javax.swing.AbstractButton button) {
+        button.setBackground(new Color(47, 56, 65));
+        button.setForeground(new Color(226, 232, 238));
+        button.setFocusPainted(false);
+        button.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(new Color(62, 72, 82)),
+            BorderFactory.createEmptyBorder(8, 12, 8, 12)));
+    }
+
+    private static String escapeHtml(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private static String causeMessage(Exception e) {

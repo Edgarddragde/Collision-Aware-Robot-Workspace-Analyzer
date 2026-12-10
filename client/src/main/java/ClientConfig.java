@@ -8,7 +8,11 @@ public final class ClientConfig {
     }
 
     public static WarningRegion warningRegion() {
-        String bounds = System.getenv().getOrDefault("WARNING_REGION", "-0.8,0.8,-0.8,0.8,0.0,1.2");
+        String bounds = System.getenv().getOrDefault("WARNING_REGION", "-0.25,0.25,-0.2,0.2,0.4,0.75");
+        return parseWarningRegion(bounds);
+    }
+
+    static WarningRegion parseWarningRegion(String bounds) {
         String[] values = bounds.split(",", -1);
         if (values.length != 6) throw new IllegalArgumentException("WARNING_REGION must contain six comma-separated bounds");
         try {

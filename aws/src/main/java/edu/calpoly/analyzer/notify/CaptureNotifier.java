@@ -1,6 +1,7 @@
 package edu.calpoly.analyzer.notify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+
 import edu.calpoly.analyzer.capture.CaptureNotification;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.services.iotdataplane.IotDataPlaneClient;
