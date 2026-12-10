@@ -3,6 +3,7 @@
 #include "reconstruct.hpp"
 #include "run_id.hpp"
 #include "sample_cloud.hpp"
+#include "realsense_capture.hpp"
 
 #include <iostream>
 #include <string>
@@ -13,11 +14,13 @@ void printUsage(const char* prog) {
     std::cerr << "Usage:\n"
               << "  " << prog << " --images <dir> --out <file.ply> [--calib <intrinsics.txt>]\n"
               << "  " << prog << " --sample --out <file.ply>\n"
+              << "  " << prog << " --realsense --out <file.ply>\n"
               << "  " << prog << " --calibrate <dir> --calib-out <intrinsics.txt> [--cols N --rows M]\n\n"
               << "Reconstruct:\n"
               << "  --images <dir>   Reconstruct from a sorted image sequence.\n"
               << "  --calib <file>   Use calibrated intrinsics from this file.\n"
               << "  --sample         Emit the known sample cube (pipeline test).\n"
+              << "  --realsense      Capture a metric depth point cloud.\n"
               << "  --out <file>     Output PLY path.\n\n"
               << "Calibrate:\n"
               << "  --calibrate <dir>   Detect a checkerboard across images in <dir>.\n"
@@ -58,7 +61,7 @@ int runCalibrate(const std::string& dir, const std::string& out,
 
 int main(int argc, char** argv) {
     std::string imagesDir, outPath, calibPath, calibrateDir, calibOut;
-    bool useSample = false;
+    bool useSample = false, useRealSense = false;
     int cols = 9, rows = 6;
 
     for (int i = 1; i < argc; ++i) {
@@ -72,6 +75,7 @@ int main(int argc, char** argv) {
         else if (arg == "--cols") cols = std::stoi(next());
         else if (arg == "--rows") rows = std::stoi(next());
         else if (arg == "--sample") useSample = true;
+        else if (arg == "--realsense") useRealSense = true;
         else if (arg == "-h" || arg == "--help") { printUsage(argv[0]); return 0; }
         else { std::cerr << "Unknown argument: " << arg << "\n"; printUsage(argv[0]); return 2; }
     }
@@ -83,13 +87,16 @@ int main(int argc, char** argv) {
             return runCalibrate(calibrateDir, calibOut, cols, rows);
         }
 
-        if (outPath.empty() || (imagesDir.empty() && !useSample)) {
+        if (outPath.empty() || (static_cast<int>(!imagesDir.empty()) + static_cast<int>(useSample)
+                + static_cast<int>(useRealSense)) != 1) {
             printUsage(argv[0]);
             return 2;
         }
 
         capture::PointCloud cloud;
-        if (useSample) {
+        if (useRealSense) {
+            cloud = capture::captureRealSense();
+        } else if (useSample) {
             cloud = capture::sampleCube();
         } else {
             const auto images = capture::listImagesSorted(imagesDir);
