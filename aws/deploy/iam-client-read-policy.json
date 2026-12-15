@@ -1,6 +1,5 @@
 {
   "Version": "2012-10-17",
-  "Comment": "Stories 4-6: read-only access for the dashboard and replay client to fetch captures. Replace <BUCKET>. IoT subscribe permission (iot:Subscribe/iot:Receive/iot:Connect) is granted separately to the dashboard's IoT identity.",
   "Statement": [
     {
       "Sid": "GetCaptureObjects",

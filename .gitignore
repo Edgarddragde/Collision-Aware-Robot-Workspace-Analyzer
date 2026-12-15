@@ -1,0 +1,8 @@
+# Local secrets: never commit AWS keys or IoT certificates
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+certs/

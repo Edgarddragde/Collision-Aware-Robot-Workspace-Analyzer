@@ -30,7 +30,7 @@ public class CaptureSubscriber implements AutoCloseable {
         this.topic = topic;
         this.handler = handler;
         this.status = status;
-        client = new MqttAsyncClient("ssl://" + endpoint + ":8883", "dashboard-" + UUID.randomUUID());
+        client = new MqttAsyncClient("ssl://" + endpoint + ":8883", "dashboard-" + UUID.randomUUID(), new org.eclipse.paho.client.mqttv3.persist.MemoryPersistence());
         options = new MqttConnectOptions();
         options.setSocketFactory(socketFactory(cert, key));
         options.setHttpsHostnameVerificationEnabled(true);
