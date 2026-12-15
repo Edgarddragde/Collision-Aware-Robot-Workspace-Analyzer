@@ -28,7 +28,7 @@ import javax.swing.JCheckBox;
 import software.amazon.awssdk.services.s3.S3Client;
 
 public class DashBoard {
-    private static final String DEFAULT_ROBOT_SESSION_ID = "01efc43f54";
+    private static final String DEFAULT_ROBOT_SESSION_ID = "c6bd5e92d5";
     private final JFrame window = new JFrame("Point Cloud");
     private final JLabel status = new JLabel("Enter a run ID to retrieve a capture.");
     private final PointCloudView view = new PointCloudView();
@@ -239,6 +239,7 @@ public class DashBoard {
                     values[3], values[4], values[5], flipCameraY.isSelected());
                 PointCloud transformed = sourceCloud == null ? null : sourceCloud.transform(updated).toMillimetres();
                 cameraTransform = updated;
+                view.setCameraTransform(updated);
                 if (transformed != null) {
                     currentCloud = transformed;
                     view.setPointCloud(currentCloud);
