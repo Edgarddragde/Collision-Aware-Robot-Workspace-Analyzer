@@ -24,6 +24,30 @@ render the capture and warn when observed points enter a configured region.
 The original proposal this architecture follows is
 [`final-project/UPDATED.md`](../5100-requirements/docs/final-project/UPDATED.md).
 
+## Configure AWS credentials
+
+Credentials are never stored in the repo. Copy the template and fill it in locally:
+
+```bash
+cp .env.example .env          # .env is gitignored
+# edit .env with your keys, region, bucket, and IoT endpoint
+set -a; source .env; set +a   # load into the current shell
+```
+
+- **S3 (upload and retrieval):** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
+  (plus `AWS_SESSION_TOKEN` for temporary credentials), `AWS_REGION`, and the bucket name.
+  The AWS SDK's default credential chain picks these up; an `~/.aws` profile also works.
+- **IoT Core (dashboard live mode):** `IOT_ENDPOINT`, plus `IOT_CERTIFICATE` and
+  `IOT_PRIVATE_KEY` pointing to the Thing's certificate and key. Put those files in
+  `certs/` (gitignored) or outside the repo. The key must be unencrypted PKCS#8; convert
+  an RSA key downloaded from IoT Core with:
+
+  ```bash
+  openssl pkcs8 -topk8 -nocrypt -in private.pem.key -out certs/private.pkcs8.key
+  ```
+
+Check before committing: `git status` should never list `.env`, `*.pem`, `*.key`, or `certs/`.
+
 ## Backlog
 
 Stories are tracked in [GitHub Issues](../../issues):
