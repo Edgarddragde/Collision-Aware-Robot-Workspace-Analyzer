@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "DashBoard",
+      "request": "launch",
+      "mainClass": "DashBoard",
+      "projectName": "edu.calpoly.analyzer-analyzer-client",
+      "envFile": "${workspaceFolder}/.env"
+    },
+    {
+      "type": "java",
+      "name": "Launch Dashboard",
+      "request": "launch",
+      "mainClass": "DashBoard",
+      "projectName": "edu.calpoly.analyzer-analyzer-client",
+      "envFile": "${workspaceFolder}/.env"
+    }
+  ]
+}

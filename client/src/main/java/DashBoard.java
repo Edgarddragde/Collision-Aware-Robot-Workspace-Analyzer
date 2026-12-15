@@ -28,7 +28,7 @@ import javax.swing.JCheckBox;
 import software.amazon.awssdk.services.s3.S3Client;
 
 public class DashBoard {
-    private static final String DEFAULT_ROBOT_SESSION_ID = "c6bd5e92d5";
+    private static final String DEFAULT_ROBOT_SESSION_ID = "a1f97ae9ef";
     private final JFrame window = new JFrame("Point Cloud");
     private final JLabel status = new JLabel("Enter a run ID to retrieve a capture.");
     private final PointCloudView view = new PointCloudView();
