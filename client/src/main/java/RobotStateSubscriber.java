@@ -18,7 +18,7 @@ public class RobotStateSubscriber implements AutoCloseable {
             ? topic.substring(0, topic.length() - "/state".length()) + "/get" : null;
         this.state = state;
         this.status = status;
-        client = new MqttAsyncClient(broker, "dashboard-robot-" + UUID.randomUUID());
+        client = new MqttAsyncClient(broker, "dashboard-robot-" + UUID.randomUUID(), new org.eclipse.paho.client.mqttv3.persist.MemoryPersistence());
         client.setCallback(new MqttCallbackExtended() {
             public void connectComplete(boolean reconnect, String serverURI) {
                 try {
