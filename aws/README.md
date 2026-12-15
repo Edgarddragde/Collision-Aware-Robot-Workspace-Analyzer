@@ -14,6 +14,8 @@ in this module.
 > **Status: code and config only, not deployed.** Account ID, region, bucket, and IoT
 > endpoint are placeholders to fill in at deploy time (pending the instructor's answer
 > on which AWS account to use). No credentials are stored in this repo.
+> The Java modules currently compile for Java 25, while the Lambda example below
+> specifies Java 17. Resolve this runtime mismatch before deploying the Lambda.
 
 ## Layout
 

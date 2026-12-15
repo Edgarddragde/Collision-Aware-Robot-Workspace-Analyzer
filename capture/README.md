@@ -1,17 +1,16 @@
-# CaptureService (C++ / OpenCV) — Story 1
+# CaptureService (C++ / RealSense and OpenCV) — Story 1
 
-Reconstructs a 3D point cloud from a sequence of RGB images of a stationary scene and
-writes it as a PLY file following the
+Captures a metric depth point cloud with a RealSense camera, or reconstructs a
+point cloud from RGB images, and writes it as a PLY file following the
 [capture artifact contract](../docs/architecture/capture-format.md). This is the one
 C++ component in the project; everything downstream (stories 3–6) is Java and talks to
 it only through the PLY file, S3, and MQTT.
 
 ## Why C++ and image-based
 
-The team has no depth camera, so the point cloud is reconstructed from ordinary RGB
-images using OpenCV multi-view geometry. OpenCV's structure-from-motion contrib module
-is C++ only, and the reconstruction math is best supported in C++. See architecture
-Section 1 for the full rationale.
+RealSense depth capture is the intended MVP input. The existing OpenCV image
+reconstruction is retained as an alternative for development without the camera;
+its output has relative scale and is not a substitute for calibrated metric depth.
 
 This scaffold deliberately uses **core OpenCV** (`features2d`, `calib3d`) rather than
 the `opencv_contrib/sfm` module, so a plain `brew install opencv` is enough.
@@ -20,11 +19,20 @@ the `opencv_contrib/sfm` module, so a plain `brew install opencv` is enough.
 
 Requires CMake and OpenCV 4.
 
+For RealSense capture also install the librealsense2 C++ SDK and configure with
+`-DCAPTURE_REALSENSE=ON` (make its CMake package discoverable if necessary).
+
 ```bash
 brew install opencv          # one time
 cd capture
 cmake -S . -B build
 cmake --build build
+```
+
+For RealSense, replace the configure command above with:
+
+```bash
+cmake -S . -B build -DCAPTURE_REALSENSE=ON
 ```
 
 Produces two executables in `build/`:
@@ -35,6 +43,9 @@ Produces two executables in `build/`:
 ## Run
 
 ```bash
+# Capture one depth frame after the camera settles.
+./build/capture --realsense --out /tmp/scene.ply
+
 # Reconstruct from an image directory (see capture procedure in capture-format.md)
 ./build/capture --images ../path/to/images --out /tmp/out.ply
 
@@ -120,7 +131,8 @@ the artifact contract.
 
 ## Status
 
-Working MVP scaffold. `reconstructFromImages` implements feature-match → essential-matrix
+The RealSense path requires a supported camera and librealsense2; it has not been
+verified on hardware in this workspace. `reconstructFromImages` implements feature-match → essential-matrix
 → pose → triangulation across consecutive image pairs, with optional calibrated
 intrinsics (undistortion) and statistical outlier removal. The output is sparse,
 relative-scale geometry (no bundle adjustment or dense MVS yet); treat it as such until

@@ -32,6 +32,24 @@ public class PointCloud {
         return points.size();
     }
 
+    public PointCloud transform(CameraTransform transform) {
+        List<Point3D> transformed = new ArrayList<>(points.size());
+        for (Point3D point : points) transformed.add(transform.apply(point));
+        return new PointCloud(transformed, runId);
+    }
+
+    /** Convert metre-based PLY coordinates to dashboard millimetres. */
+    public PointCloud toMillimetres() {
+        List<Point3D> converted = new ArrayList<>(points.size());
+        for (Point3D point : points) {
+            double x = point.getX() * 1000, y = point.getY() * 1000, z = point.getZ() * 1000;
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z))
+                throw new IllegalArgumentException("Point coordinates are too large to convert to millimetres");
+            converted.add(new Point3D(x, y, z));
+        }
+        return new PointCloud(converted, runId);
+    }
+
     public static PointCloud fromPly(InputStream input) throws IOException {
         BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.US_ASCII));
         if (!"ply".equals(reader.readLine())) {
