@@ -141,4 +141,37 @@ class ClientTest {
         assertEquals(List.of(inside, boundary), warning.getFlaggedPoints());
         assertFalse(analyzer.analyze(new PointCloud(List.of(outside)), region).hasWarning());
     }
+
+    @Test void recorderOutputReplaysWithTimingAndRobotPose() throws Exception {
+        java.io.StringWriter out = new java.io.StringWriter();
+        long[] now = {1_000};
+        try (FrameRecorder recorder = new FrameRecorder(out, () -> now[0])) {
+            recorder.append(new PointCloud(List.of(new Point3D(0, 0, 0.5))), null);
+            now[0] += 100;
+            recorder.append(new PointCloud(List.of(new Point3D(1, 0, 0.5), new Point3D(0, 0, 0.6))), "{\"joints\":[0,1]}");
+            assertEquals(2, recorder.frameCount());
+        }
+        FrameRecording replay = FrameRecording.read(new ByteArrayInputStream(out.toString().getBytes(StandardCharsets.UTF_8)));
+        assertEquals(2, replay.size());
+        assertEquals(100, replay.durationMs());
+        assertNull(replay.get(0).robotPose());
+        assertEquals("{\"joints\":[0,1]}", replay.get(1).robotPose());
+        assertEquals(1, replay.get(1).cloud().getPoints().get(0).getX(), 1e-9);
+        WarningRegion region = ClientConfig.parseWarningRegion("-0.5,0.5,-0.5,0.5,0.2,1.0");
+        ReplayClient analyzer = new ReplayClient(runId -> { throw new IOException("unused"); });
+        assertTrue(analyzer.analyze(replay.get(0).cloud(), region).hasWarning());
+        assertEquals(1, analyzer.analyze(replay.get(1).cloud(), region).getFlaggedCount());
+    }
+
+    @Test void recordingReadsRealSenseStyleFramesAndRejectsBadPoints() throws Exception {
+        String jsonl = "{\"frame\":7,\"timestamp_ms\":700,\"points\":[[0.1,-0.2,1.5,255,220,40]]}\n\n"
+            + "{\"frame\":8,\"timestamp_ms\":800,\"points\":[[0.2,-0.2,1.5,255,220,40]]}\n";
+        FrameRecording recording = FrameRecording.read(new ByteArrayInputStream(jsonl.getBytes(StandardCharsets.UTF_8)));
+        assertEquals(2, recording.size());
+        assertEquals(7, recording.get(0).index());
+        assertEquals(1.5, recording.get(0).cloud().getPoints().get(0).getZ(), 1e-9);
+        for (String bad : new String[] {"", "{\"points\":[[1,2]]}", "{\"points\":[[1,\"a\",3]]}", "not json", "{\"frame\":0}"}) {
+            assertThrows(IOException.class, () -> FrameRecording.read(new ByteArrayInputStream(bad.getBytes(StandardCharsets.UTF_8))), bad);
+        }
+    }
 }
