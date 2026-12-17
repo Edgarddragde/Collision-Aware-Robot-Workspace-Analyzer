@@ -23,6 +23,7 @@ import javax.swing.JToggleButton;
 import javax.swing.JCheckBox;
 import software.amazon.awssdk.services.s3.S3Client;
 
+/** Displays captures, robot state, and proximity warnings in a Swing dashboard. */
 public class DashBoard {
     private final JFrame window = new JFrame("Point Cloud");
     private final JLabel status = new JLabel("Enter a run ID to retrieve a capture.");
@@ -383,6 +384,7 @@ public class DashBoard {
         load(runId, () -> replay.retrieve(runId));
     }
 
+    /** Supplies a point cloud to a background capture-loading task. */
     private interface CloudSource { PointCloud read() throws Exception; }
 
     private void load(String runId, CloudSource source) {

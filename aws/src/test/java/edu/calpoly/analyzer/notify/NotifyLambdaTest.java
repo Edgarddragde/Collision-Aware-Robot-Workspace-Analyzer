@@ -18,6 +18,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/** Tests S3 event handling and capture notification publishing. */
 class NotifyLambdaTest {
 
     /** Minimal stub IoT client that records what the Lambda tried to publish. */

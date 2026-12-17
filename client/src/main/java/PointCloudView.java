@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.Set;
 import javax.swing.JPanel;
 
+/** Renders the point cloud, robot overlay, camera, and warning region. */
 public class PointCloudView extends JPanel {
     private PointCloud cloud;
     private WarningRegion region;
