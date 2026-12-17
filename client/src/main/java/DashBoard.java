@@ -5,8 +5,6 @@ import java.awt.Font;
 import java.awt.FlowLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutionException;
 import javax.swing.JFrame;
@@ -16,8 +14,6 @@ import javax.swing.JComboBox;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
-import javax.swing.JFileChooser;
-import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Box;
@@ -41,7 +37,7 @@ public class DashBoard {
     private PointCloud sourceCloud;
     private CameraTransform cameraTransform = CameraTransform.identity();
     private boolean robotPoseReceived;
-    private final JComboBox<String> source = new JComboBox<>(new String[] {"Local file", "AWS S3", "Live AWS"});
+    private final JComboBox<String> source = new JComboBox<>(new String[] {"AWS S3", "Live AWS"});
     private long latestRequest;
     private CaptureSubscriber subscriber;
     private RobotStateSubscriber robotSubscriber;
@@ -259,35 +255,23 @@ public class DashBoard {
         sidebar.add(Box.createVerticalGlue());
         root.add(sidebar, BorderLayout.EAST);
         source.addActionListener(event -> {
-            boolean local = source.getSelectedIndex() == 0;
-            boolean live = source.getSelectedIndex() == 2;
-            input.setEnabled(!live && !local);
+            boolean live = source.getSelectedIndex() == 1;
+            input.setEnabled(!live);
             retrieve.setEnabled(!live);
-            inputLabel.setVisible(!local);
-            input.setVisible(!local);
-            retrieve.setText(local ? "Open PLY..." : "Retrieve");
             if (live) enableLive();
             else {
                 liveMode = false;
                 latestRequest++;
-                status.setText(local ? "Choose a local PLY capture." : "Enter a run ID to retrieve a capture.");
+                status.setText("Enter a run ID to retrieve a capture.");
             }
         });
         retrieve.addActionListener(event -> {
-            if (source.getSelectedIndex() == 0) {
-                chooseLocalFile();
-                return;
-            }
             String id = input.getText().trim();
             if (id.isEmpty()) {
                 status.setText("Enter a run ID.");
             } else loadAws(id);
         });
         input.addActionListener(event -> retrieve.doClick());
-        inputLabel.setVisible(false);
-        input.setVisible(false);
-        retrieve.setText("Open PLY...");
-        status.setText("Choose a local PLY capture.");
         updateWarning();
         window.setSize(1200, 800);
         window.setMinimumSize(new Dimension(760, 560));
@@ -362,8 +346,8 @@ public class DashBoard {
     }
 
     private void enableLive() {
-        if (source.getSelectedIndex() != 2) {
-            source.setSelectedIndex(2);
+        if (source.getSelectedIndex() != 1) {
+            source.setSelectedIndex(1);
             return;
         }
         liveMode = true;
@@ -397,19 +381,6 @@ public class DashBoard {
 
     private void loadAws(String runId) {
         load(runId, () -> replay.retrieve(runId));
-    }
-
-    private void chooseLocalFile() {
-        Path samples = Path.of("capture", "samples");
-        if (!Files.isDirectory(samples)) samples = Path.of("..", "capture", "samples");
-        JFileChooser chooser = Files.isDirectory(samples) ? new JFileChooser(samples.toFile()) : new JFileChooser();
-        chooser.setFileFilter(new FileNameExtensionFilter("PLY point clouds", "ply"));
-        if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) {
-            Path path = chooser.getSelectedFile().toPath();
-            load(path.getFileName().toString(), () -> {
-                try (InputStream input = Files.newInputStream(path)) { return PointCloud.fromPly(input); }
-            });
-        }
     }
 
     private interface CloudSource { PointCloud read() throws Exception; }
