@@ -17,6 +17,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
+/** Tests capture retrieval, coordinate handling, and proximity analysis. */
 class ClientTest {
     @Test void cameraAlignmentTransformsOriginalPointsAndUpdatesWarnings() {
         PointCloud original = new PointCloud(List.of(new Point3D(1, 1, 0)));
