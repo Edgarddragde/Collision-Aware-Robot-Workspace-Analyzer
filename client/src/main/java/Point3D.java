@@ -1,3 +1,4 @@
+/** Represents a point in three-dimensional space. */
 public class Point3D {
     private final double x;
     private final double y;

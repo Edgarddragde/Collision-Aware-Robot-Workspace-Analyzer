@@ -1,3 +1,4 @@
+/** Reads and validates dashboard configuration from environment variables. */
 public final class ClientConfig {
     private ClientConfig() {}
 

@@ -1,5 +1,6 @@
 import java.util.List;
 
+/** Defines a box or a radius around a path for detecting nearby points. */
 public class WarningRegion {
     private final double xMin;
     private final double xMax;

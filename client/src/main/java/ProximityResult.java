@@ -1,5 +1,6 @@
 import java.util.List;
 
+/** Holds the points flagged by a proximity analysis. */
 public class ProximityResult {
     private final List<Point3D> flaggedPoints;
 

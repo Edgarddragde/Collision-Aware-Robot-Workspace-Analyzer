@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Holds capture points and supports PLY parsing and coordinate transformations. */
 public class PointCloud {
     private final List<Point3D> points;
     private final String runId;

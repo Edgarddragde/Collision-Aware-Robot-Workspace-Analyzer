@@ -11,10 +11,12 @@ import java.util.HashSet;
 import java.util.Set;
 import javax.swing.JPanel;
 
+/** Renders the point cloud, robot overlay, camera, and warning region. */
 public class PointCloudView extends JPanel {
     private PointCloud cloud;
     private WarningRegion region;
     private WarningRegion robotOverlay;
+    private CameraTransform cameraTransform = CameraTransform.identity();
     private Set<Point3D> flaggedPoints = Set.of();
     private double angleY = Math.toRadians(35);
     private double angleX = Math.toRadians(20);
@@ -58,6 +60,11 @@ public class PointCloudView extends JPanel {
     public void setArmVisible(boolean visible) { showArm = visible; repaint(); }
     public void setRegionVisible(boolean visible) { showRegion = visible; repaint(); }
 
+    public void setCameraTransform(CameraTransform transform) {
+        cameraTransform = transform;
+        repaint();
+    }
+
     public void setPointCloud(PointCloud cloud) {
         this.cloud = cloud;
         repaint(); // Ask Swing to redraw the panel.
@@ -93,10 +100,6 @@ public class PointCloudView extends JPanel {
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
-
-        if ((cloud == null || cloud.size() == 0) && region == null) {
-            return;
-        }
 
         Graphics2D g = (Graphics2D) graphics.create();
         try {
@@ -134,6 +137,20 @@ public class PointCloudView extends JPanel {
                 minX = Math.min(minX, robotOverlay.getXMin()); maxX = Math.max(maxX, robotOverlay.getXMax());
                 minY = Math.min(minY, robotOverlay.getYMin()); maxY = Math.max(maxY, robotOverlay.getYMax());
                 minZ = Math.min(minZ, robotOverlay.getZMin()); maxZ = Math.max(maxZ, robotOverlay.getZMax());
+            }
+
+            // A 100 mm camera body, centered at the camera origin.
+            Point3D[] cameraCorners = new Point3D[8];
+            for (int i = 0; i < cameraCorners.length; i++) {
+                Point3D corner = cameraTransform.apply(new Point3D(
+                    (i & 1) == 0 ? -0.05 : 0.05,
+                    (i & 2) == 0 ? -0.05 : 0.05,
+                    (i & 4) == 0 ? -0.05 : 0.05));
+                cameraCorners[i] = new Point3D(corner.getX() * 1000, corner.getY() * 1000, corner.getZ() * 1000);
+                Point3D p = cameraCorners[i];
+                minX = Math.min(minX, p.getX()); maxX = Math.max(maxX, p.getX());
+                minY = Math.min(minY, p.getY()); maxY = Math.max(maxY, p.getY());
+                minZ = Math.min(minZ, p.getZ()); maxZ = Math.max(maxZ, p.getZ());
             }
 
             double centerX = (minX + maxX) / 2;
@@ -211,6 +228,22 @@ public class PointCloudView extends JPanel {
                 g.setColor(flaggedPoints.contains(p) ? new Color(255, 164, 65) : new Color(134, 153, 178));
                 g.fillOval(screen.x - 2, screen.y - 2, 4, 4);
             }
+            Point[] cameraScreen = new Point[8];
+            for (int i = 0; i < cameraCorners.length; i++) {
+                Point3D p = cameraCorners[i];
+                cameraScreen[i] = project(p.getX(), p.getY(), p.getZ(), centerX, centerY, centerZ, scale);
+            }
+            g.setColor(new Color(170, 175, 180));
+            g.setStroke(new BasicStroke(2));
+            for (int i = 0; i < cameraScreen.length; i++) {
+                for (int bit = 1; bit <= 4; bit <<= 1) {
+                    if ((i & bit) == 0) {
+                        Point a = cameraScreen[i], b = cameraScreen[i | bit];
+                        g.drawLine(a.x, a.y, b.x, b.y);
+                    }
+                }
+            }
+            g.drawString("Camera", cameraScreen[7].x + 5, cameraScreen[7].y - 5);
         } finally {
             g.dispose();
         }

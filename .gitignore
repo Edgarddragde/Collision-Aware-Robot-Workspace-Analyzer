@@ -9,3 +9,4 @@ certs/
 
 # Recorded frame streams (large); keep locally
 recordings/
+.vscode/

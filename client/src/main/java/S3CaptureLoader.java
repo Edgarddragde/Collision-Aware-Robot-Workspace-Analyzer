@@ -6,6 +6,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
+/** Retrieves and parses a capture from S3 by run ID. */
 public class S3CaptureLoader {
     private final S3Client s3;
     private final String bucket;
