@@ -28,7 +28,6 @@ import javax.swing.JCheckBox;
 import software.amazon.awssdk.services.s3.S3Client;
 
 public class DashBoard {
-    private static final String DEFAULT_ROBOT_SESSION_ID = "01efc43f54";
     private final JFrame window = new JFrame("Point Cloud");
     private final JLabel status = new JLabel("Enter a run ID to retrieve a capture.");
     private final PointCloudView view = new PointCloudView();
@@ -239,6 +238,7 @@ public class DashBoard {
                     values[3], values[4], values[5], flipCameraY.isSelected());
                 PointCloud transformed = sourceCloud == null ? null : sourceCloud.transform(updated).toMillimetres();
                 cameraTransform = updated;
+                view.setCameraTransform(updated);
                 if (transformed != null) {
                     currentCloud = transformed;
                     view.setPointCloud(currentCloud);
@@ -312,8 +312,8 @@ public class DashBoard {
         new SwingWorker<RobotStateSubscriber, Void>() {
             protected RobotStateSubscriber doInBackground() throws Exception {
                 String broker = System.getenv().getOrDefault("ROBOT_MQTT_BROKER", "wss://broker.hivemq.com:8884/mqtt");
-                String sessionId = System.getenv().getOrDefault("ROBOT_SESSION_ID", DEFAULT_ROBOT_SESSION_ID);
-                String topic = System.getenv().getOrDefault("ROBOT_MQTT_TOPIC", "rover/play/" + sessionId + "/pose/state");
+                String sessionId = ClientConfig.require("ROBOT_SESSION_ID");
+                String topic = "rover/play/" + sessionId + "/pose/state";
                 RobotStateSubscriber created = new RobotStateSubscriber(broker, topic,
                     message -> SwingUtilities.invokeLater(() -> updateRobotPose(message)),
                     message -> SwingUtilities.invokeLater(() -> robotStatus.setText("Robot: " + message
