@@ -5,8 +5,6 @@ import java.awt.Font;
 import java.awt.FlowLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutionException;
 import javax.swing.JFrame;
@@ -16,8 +14,6 @@ import javax.swing.JComboBox;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
-import javax.swing.JFileChooser;
-import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Box;
@@ -27,6 +23,7 @@ import javax.swing.JToggleButton;
 import javax.swing.JCheckBox;
 import software.amazon.awssdk.services.s3.S3Client;
 
+/** Displays captures, robot state, and proximity warnings in a Swing dashboard. */
 public class DashBoard {
     private static final String DEFAULT_ROBOT_SESSION_ID = "611204bfe5";
     private final JFrame window = new JFrame("Point Cloud");
@@ -57,6 +54,7 @@ public class DashBoard {
     private String latestRobotPose;
     private final JToggleButton recordToggle = new JToggleButton("Record frames");
     private final JLabel recordStatus = new JLabel("Not recording");
+    private final JComboBox<String> source = new JComboBox<>(new String[] {"AWS S3", "Live AWS"});
     private long latestRequest;
     private CaptureSubscriber subscriber;
     private RobotStateSubscriber robotSubscriber;
@@ -269,6 +267,7 @@ public class DashBoard {
                     values[3], values[4], values[5], flipCameraY.isSelected());
                 PointCloud transformed = sourceCloud == null ? null : sourceCloud.transform(updated).toMillimetres();
                 cameraTransform = updated;
+                view.setCameraTransform(updated);
                 if (transformed != null) {
                     currentCloud = transformed;
                     view.setPointCloud(currentCloud);
@@ -290,7 +289,7 @@ public class DashBoard {
         root.add(sidebar, BorderLayout.EAST);
         source.addActionListener(event -> {
             boolean local = source.getSelectedIndex() == 0;
-            boolean live = source.getSelectedIndex() == 2;
+            boolean live = source.getSelectedIndex() == 1;
             boolean replaySource = source.getSelectedIndex() == REPLAY_SOURCE;
             boolean fileBased = local || replaySource;
             input.setEnabled(!live && !fileBased);
@@ -322,10 +321,6 @@ public class DashBoard {
             } else loadAws(id);
         });
         input.addActionListener(event -> retrieve.doClick());
-        inputLabel.setVisible(false);
-        input.setVisible(false);
-        retrieve.setText("Open PLY...");
-        status.setText("Choose a local PLY capture.");
         updateWarning();
         window.setSize(1200, 800);
         window.setMinimumSize(new Dimension(760, 560));
@@ -353,8 +348,8 @@ public class DashBoard {
         new SwingWorker<RobotStateSubscriber, Void>() {
             protected RobotStateSubscriber doInBackground() throws Exception {
                 String broker = System.getenv().getOrDefault("ROBOT_MQTT_BROKER", "wss://broker.hivemq.com:8884/mqtt");
-                String sessionId = System.getenv().getOrDefault("ROBOT_SESSION_ID", DEFAULT_ROBOT_SESSION_ID);
-                String topic = System.getenv().getOrDefault("ROBOT_MQTT_TOPIC", "rover/play/" + sessionId + "/pose/state");
+                String sessionId = ClientConfig.require("ROBOT_SESSION_ID");
+                String topic = "rover/play/" + sessionId + "/pose/state";
                 RobotStateSubscriber created = new RobotStateSubscriber(broker, topic,
                     message -> SwingUtilities.invokeLater(() -> updateRobotPose(message)),
                     message -> SwingUtilities.invokeLater(() -> robotStatus.setText("Robot: " + message
@@ -404,8 +399,8 @@ public class DashBoard {
     }
 
     private void enableLive() {
-        if (source.getSelectedIndex() != 2) {
-            source.setSelectedIndex(2);
+        if (source.getSelectedIndex() != 1) {
+            source.setSelectedIndex(1);
             return;
         }
         liveMode = true;
@@ -441,19 +436,7 @@ public class DashBoard {
         load(runId, () -> replay.retrieve(runId));
     }
 
-    private void chooseLocalFile() {
-        Path samples = Path.of("capture", "samples");
-        if (!Files.isDirectory(samples)) samples = Path.of("..", "capture", "samples");
-        JFileChooser chooser = Files.isDirectory(samples) ? new JFileChooser(samples.toFile()) : new JFileChooser();
-        chooser.setFileFilter(new FileNameExtensionFilter("PLY point clouds", "ply"));
-        if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) {
-            Path path = chooser.getSelectedFile().toPath();
-            load(path.getFileName().toString(), () -> {
-                try (InputStream input = Files.newInputStream(path)) { return PointCloud.fromPly(input); }
-            });
-        }
-    }
-
+    /** Supplies a point cloud to a background capture-loading task. */
     private interface CloudSource { PointCloud read() throws Exception; }
 
     private void load(String runId, CloudSource source) {

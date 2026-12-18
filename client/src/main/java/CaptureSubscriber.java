@@ -17,6 +17,7 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import org.eclipse.paho.client.mqttv3.*;
 
+/** Receives and validates capture notifications from AWS IoT over MQTT. */
 public class CaptureSubscriber implements AutoCloseable {
     private final MqttAsyncClient client;
     private final String topic;

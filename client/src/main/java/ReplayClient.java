@@ -2,6 +2,7 @@ import java.io.IOException;
 
 /** Dashboard helper for retrieving saved captures and analyzing their points. */
 public final class ReplayClient {
+    /** Provides a saved point cloud for a run ID. */
     @FunctionalInterface
     public interface CaptureSource {
         PointCloud load(String runId) throws IOException;
