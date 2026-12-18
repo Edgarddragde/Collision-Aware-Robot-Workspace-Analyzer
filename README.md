@@ -137,8 +137,8 @@ uses this format.
   camera transform and warning-region check just like a live capture.
 - **Record:** press **Record frames** in the *Capture* card and choose a file (the default
   name is `session-<date>.jsonl`). Every cloud the dashboard displays after that is appended,
-  with the latest robot pose, until you press **Stop recording**. Captures from local files,
-  S3, live AWS or a replay can all be recorded. Recordings store the raw camera-frame points,
+  with the latest robot pose, until you press **Stop recording**. Captures from S3,
+  live AWS or a replay can all be recorded. Recordings store the raw camera-frame points,
   so a different camera transform or warning region can be applied when you replay one.
   Put them in `recordings/` (gitignored), which the file choosers open by default.
 

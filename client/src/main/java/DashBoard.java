@@ -5,6 +5,7 @@ import java.awt.Font;
 import java.awt.FlowLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutionException;
 import javax.swing.JFrame;
@@ -14,6 +15,8 @@ import javax.swing.JComboBox;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
+import javax.swing.JFileChooser;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Box;
@@ -39,8 +42,8 @@ public class DashBoard {
     private PointCloud sourceCloud;
     private CameraTransform cameraTransform = CameraTransform.identity();
     private boolean robotPoseReceived;
-    private static final int REPLAY_SOURCE = 3;
-    private final JComboBox<String> source = new JComboBox<>(new String[] {"Local file", "AWS S3", "Live AWS", "Replay recording"});
+    private static final int REPLAY_SOURCE = 2;
+    private final JComboBox<String> source = new JComboBox<>(new String[] {"AWS S3", "Live AWS", "Replay recording"});
     private FrameRecording recording;
     private String recordingName;
     private int replayIndex;
@@ -54,7 +57,6 @@ public class DashBoard {
     private String latestRobotPose;
     private final JToggleButton recordToggle = new JToggleButton("Record frames");
     private final JLabel recordStatus = new JLabel("Not recording");
-    private final JComboBox<String> source = new JComboBox<>(new String[] {"AWS S3", "Live AWS"});
     private long latestRequest;
     private CaptureSubscriber subscriber;
     private RobotStateSubscriber robotSubscriber;
@@ -288,29 +290,22 @@ public class DashBoard {
         sidebar.add(Box.createVerticalGlue());
         root.add(sidebar, BorderLayout.EAST);
         source.addActionListener(event -> {
-            boolean local = source.getSelectedIndex() == 0;
             boolean live = source.getSelectedIndex() == 1;
             boolean replaySource = source.getSelectedIndex() == REPLAY_SOURCE;
-            boolean fileBased = local || replaySource;
-            input.setEnabled(!live && !fileBased);
+            input.setEnabled(!live && !replaySource);
             retrieve.setEnabled(!live);
-            inputLabel.setVisible(!fileBased);
-            input.setVisible(!fileBased);
-            retrieve.setText(local ? "Open PLY..." : replaySource ? "Open recording..." : "Retrieve");
+            inputLabel.setVisible(!replaySource);
+            input.setVisible(!replaySource);
+            retrieve.setText(replaySource ? "Open recording..." : "Retrieve");
             if (!replaySource) pauseReplay();
             if (live) enableLive();
             else {
                 liveMode = false;
                 latestRequest++;
-                status.setText(local ? "Choose a local PLY capture."
-                    : replaySource ? "Choose a .jsonl frame recording to replay." : "Enter a run ID to retrieve a capture.");
+                status.setText(replaySource ? "Choose a .jsonl frame recording to replay." : "Enter a run ID to retrieve a capture.");
             }
         });
         retrieve.addActionListener(event -> {
-            if (source.getSelectedIndex() == 0) {
-                chooseLocalFile();
-                return;
-            }
             if (source.getSelectedIndex() == REPLAY_SOURCE) {
                 chooseRecording();
                 return;
