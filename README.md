@@ -1,4 +1,4 @@
-# Collision-Aware-Robot-Workspace-Analyzer
+## Collision-Aware-Robot-Workspace-Analyzer
 
 Final project for CSC 5100. A RealSense depth camera captures a 3D point cloud of a
 robot workspace, saves it to AWS with a run ID, and makes it available to clients that
@@ -163,4 +163,4 @@ Here is a link to the [Github Project](https://github.com/users/Edgarddragde/pro
 ## Demo
 Here is the link to the youtube video demostrating how it all works.
 
-[Video Link]()
+[Video Link](https://drive.google.com/file/d/1XGMgMI-Fh4S0YVmjGNQJXnMYD2u0iTBh/view?usp=drivesdk)
