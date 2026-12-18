@@ -6,6 +6,17 @@
       "Effect": "Allow",
       "Action": "s3:GetObject",
       "Resource": "arn:aws:s3:::<BUCKET>/captures/*"
+    },
+    {
+      "Sid": "ListCaptures",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::<BUCKET>",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": "captures/*"
+        }
+      }
     }
   ]
 }

@@ -14,6 +14,10 @@ import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.S3Object;
+import java.time.Instant;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
@@ -108,6 +112,30 @@ class ClientTest {
         ReplayClient replay = new ReplayClient(new S3CaptureLoader(stub, "bucket"));
         assertThrows(IllegalArgumentException.class, () -> replay.retrieve(""));
         assertThrows(IllegalArgumentException.class, () -> replay.retrieve("invalid/id"));
+    }
+
+    @Test void listingCapturesReadsEveryPageSkipsOtherKeysAndSortsNewestFirst() {
+        List<ListObjectsV2Request> requests = new java.util.ArrayList<>();
+        S3Client stub = (S3Client) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {S3Client.class}, (proxy, method, args) -> {
+            if (!method.getName().equals("listObjectsV2")) throw new AssertionError("unexpected call " + method.getName());
+            ListObjectsV2Request request = (ListObjectsV2Request) args[0];
+            requests.add(request);
+            if (request.continuationToken() == null) {
+                return ListObjectsV2Response.builder().isTruncated(true).nextContinuationToken("page-2").contents(
+                    S3Object.builder().key("captures/old-run.ply").lastModified(Instant.parse("2026-12-14T10:00:00Z")).build(),
+                    S3Object.builder().key("captures/notes.txt").lastModified(Instant.parse("2026-12-17T10:00:00Z")).build()).build();
+            }
+            return ListObjectsV2Response.builder().isTruncated(false).contents(
+                S3Object.builder().key("captures/new-run.ply").lastModified(Instant.parse("2026-12-18T10:00:00Z")).build(),
+                S3Object.builder().key("captures/nested/run.ply").lastModified(Instant.parse("2026-12-18T11:00:00Z")).build()).build();
+        });
+        List<CaptureSummary> captures = new S3CaptureLoader(stub, "bucket").listCaptures();
+        assertEquals(List.of("new-run", "old-run"), captures.stream().map(CaptureSummary::runId).toList());
+        assertEquals(2, requests.size());
+        assertEquals("bucket", requests.get(0).bucket());
+        assertEquals("captures/", requests.get(0).prefix());
+        assertEquals("page-2", requests.get(1).continuationToken());
+        assertTrue(captures.get(0).toString().startsWith("new-run"));
     }
 
     @Test void retrievalFailureIsNotReportedAsAValidCapture() {

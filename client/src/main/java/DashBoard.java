@@ -30,7 +30,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 public class DashBoard {
     private static final String DEFAULT_ROBOT_SESSION_ID = "611204bfe5";
     private final JFrame window = new JFrame("Point Cloud");
-    private final JLabel status = new JLabel("Enter a run ID to retrieve a capture.");
+    private final JLabel status = new JLabel("Pick a saved capture or enter a run ID.");
     private final PointCloudView view = new PointCloudView();
     private final ReplayClient replay = new ReplayClient(runId -> {
         try (S3Client s3 = S3Client.create()) {
@@ -44,6 +44,11 @@ public class DashBoard {
     private boolean robotPoseReceived;
     private static final int REPLAY_SOURCE = 2;
     private final JComboBox<String> source = new JComboBox<>(new String[] {"AWS S3", "Live AWS", "Replay recording"});
+    private final JComboBox<CaptureSummary> savedCaptures = new JComboBox<>();
+    private final JLabel savedCapturesStatus = new JLabel("Saved captures: not loaded");
+    private final JButton refreshCaptures = new JButton("Refresh list");
+    private boolean updatingSavedCaptures;
+    private boolean listingCaptures;
     private FrameRecording recording;
     private String recordingName;
     private int replayIndex;
@@ -286,7 +291,19 @@ public class DashBoard {
         sidebar.add(card("Camera alignment", panelColor, transformFields, flipCameraY, applyTransform, transformFeedback));
         sidebar.add(Box.createVerticalStrut(12));
         inputLabel.setForeground(muted);
-        sidebar.add(card("Load a capture", panelColor, source, inputLabel, input, retrieve));
+        savedCapturesStatus.setForeground(muted);
+        savedCaptures.setBackground(new Color(43, 51, 59));
+        savedCaptures.setForeground(textColor);
+        styleButton(refreshCaptures);
+        refreshCaptures.addActionListener(event -> refreshSavedCaptures());
+        savedCaptures.addActionListener(event -> {
+            if (updatingSavedCaptures || source.getSelectedIndex() != 0) return;
+            CaptureSummary selected = (CaptureSummary) savedCaptures.getSelectedItem();
+            if (selected == null) return;
+            input.setText(selected.runId());
+            loadAws(selected.runId());
+        });
+        sidebar.add(card("Load a capture", panelColor, source, savedCapturesStatus, savedCaptures, refreshCaptures, inputLabel, input, retrieve));
         sidebar.add(Box.createVerticalGlue());
         root.add(sidebar, BorderLayout.EAST);
         source.addActionListener(event -> {
@@ -296,13 +313,18 @@ public class DashBoard {
             retrieve.setEnabled(!live);
             inputLabel.setVisible(!replaySource);
             input.setVisible(!replaySource);
+            savedCapturesStatus.setVisible(!replaySource);
+            savedCaptures.setVisible(!replaySource);
+            refreshCaptures.setVisible(!replaySource);
+            savedCaptures.setEnabled(!live && !replaySource);
             retrieve.setText(replaySource ? "Open recording..." : "Retrieve");
             if (!replaySource) pauseReplay();
             if (live) enableLive();
             else {
                 liveMode = false;
                 latestRequest++;
-                status.setText(replaySource ? "Choose a .jsonl frame recording to replay." : "Enter a run ID to retrieve a capture.");
+                status.setText(replaySource ? "Choose a .jsonl frame recording to replay." : "Pick a saved capture or enter a run ID.");
+                if (!replaySource) refreshSavedCaptures();
             }
         });
         retrieve.addActionListener(event -> {
@@ -334,6 +356,74 @@ public class DashBoard {
             }
         });
         connectRobot();
+        refreshSavedCaptures();
+    }
+
+    // ---- Saved captures list (S3 listing + live notifications) ----
+
+    /** Lists the captures in S3 in the background and fills the saved-captures box, newest first. */
+    private void refreshSavedCaptures() {
+        if (listingCaptures) return;
+        listingCaptures = true;
+        refreshCaptures.setEnabled(false);
+        savedCapturesStatus.setText("Saved captures: loading...");
+        new SwingWorker<java.util.List<CaptureSummary>, Void>() {
+            protected java.util.List<CaptureSummary> doInBackground() throws Exception {
+                try (S3Client s3 = S3Client.create()) {
+                    return new S3CaptureLoader(s3, ClientConfig.require("CAPTURE_BUCKET")).listCaptures();
+                }
+            }
+            protected void done() {
+                listingCaptures = false;
+                refreshCaptures.setEnabled(true);
+                try { showSavedCaptures(get()); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                catch (Exception e) { savedCapturesStatus.setText("<html>Could not list captures:<br>" + escapeHtml(String.valueOf(causeMessage(e))) + "</html>"); }
+            }
+        }.execute();
+    }
+
+    private void showSavedCaptures(java.util.List<CaptureSummary> captures) {
+        CaptureSummary previous = (CaptureSummary) savedCaptures.getSelectedItem();
+        updatingSavedCaptures = true;
+        try {
+            savedCaptures.removeAllItems();
+            for (CaptureSummary capture : captures) savedCaptures.addItem(capture);
+            savedCaptures.setSelectedIndex(-1);
+            if (previous != null) {
+                for (CaptureSummary capture : captures) {
+                    if (capture.runId().equals(previous.runId())) { savedCaptures.setSelectedItem(capture); break; }
+                }
+            }
+        } finally {
+            updatingSavedCaptures = false;
+        }
+        updateSavedCapturesStatus();
+    }
+
+    /** Puts a capture announced over MQTT at the top of the list without another S3 listing. */
+    private void addSavedCapture(String runId, String capturedAt) {
+        java.time.Instant savedAt;
+        try { savedAt = java.time.Instant.parse(capturedAt); }
+        catch (Exception e) { savedAt = java.time.Instant.now(); }
+        CaptureSummary capture = new CaptureSummary(runId, savedAt);
+        updatingSavedCaptures = true;
+        try {
+            for (int i = savedCaptures.getItemCount() - 1; i >= 0; i--) {
+                if (savedCaptures.getItemAt(i).runId().equals(runId)) savedCaptures.removeItemAt(i);
+            }
+            savedCaptures.insertItemAt(capture, 0);
+            savedCaptures.setSelectedIndex(0);
+        } finally {
+            updatingSavedCaptures = false;
+        }
+        updateSavedCapturesStatus();
+    }
+
+    private void updateSavedCapturesStatus() {
+        int count = savedCaptures.getItemCount();
+        savedCapturesStatus.setText(count == 0 ? "Saved captures: none yet"
+            : "Saved captures: " + count + " (newest first)");
     }
 
     private void connectRobot() {
@@ -414,7 +504,10 @@ public class DashBoard {
                 String topic = System.getenv().getOrDefault("IOT_TOPIC", "captures/new");
                 CaptureSubscriber created = new CaptureSubscriber(endpoint, topic,
                     Path.of(ClientConfig.require("IOT_CERTIFICATE")), Path.of(ClientConfig.require("IOT_PRIVATE_KEY")),
-                    notification -> SwingUtilities.invokeLater(() -> { if (liveMode) loadAws(notification.runId()); }),
+                    notification -> SwingUtilities.invokeLater(() -> {
+                        addSavedCapture(notification.runId(), notification.capturedAt());
+                        if (liveMode) loadAws(notification.runId());
+                    }),
                     message -> SwingUtilities.invokeLater(() -> { if (liveMode) status.setText(message); }));
                 try { created.start(); return created; }
                 catch (Exception e) { created.close(); throw e; }
