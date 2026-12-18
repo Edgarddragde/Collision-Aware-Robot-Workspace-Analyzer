@@ -65,8 +65,11 @@ Run the project tests from the repository root with `mvn test`.
 
 ## Using the dashboard
 
-- Select **AWS S3**, enter a run ID, and click **Retrieve** to load a saved
-  capture. See the [capture format](../docs/architecture/capture-format.md) for
+- Select **AWS S3** and pick a run from **Saved captures** to load it. The list
+  shows every capture under `captures/` in the bucket, newest first, with its save
+  time; click **Refresh list** after uploading. You can also type a run ID and click
+  **Retrieve**. In Live AWS mode, each new capture is added to the top of the list
+  as its notification arrives. See the [capture format](../docs/architecture/capture-format.md) for
   the S3 key and PLY contract.
 - Select **Live AWS** to listen for capture notifications and fetch each new
   capture from S3. Starting with `--aws` also selects this mode.

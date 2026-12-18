@@ -80,7 +80,7 @@ Fill in the `<...>` placeholders in a copy of each file, then apply the copy. Th
 |---|---|---|
 | `iam-lambda-policy.json` | Story 3: least-privilege execution policy for `NotifyLambda`. The Lambda reads nothing from S3 (the event carries the key); it only publishes to IoT and writes logs. | `<REGION>`, `<ACCOUNT_ID>` |
 | `iam-uploader-policy.json` | Story 2: least-privilege policy for whatever identity uploads captures (`s3:PutObject` on `captures/*`). | `<BUCKET>` |
-| `iam-client-read-policy.json` | Stories 4-6: read-only access for the dashboard and replay client to fetch captures. IoT `Connect`/`Subscribe`/`Receive` is granted separately, by the IoT policy on the dashboard's certificate. | `<BUCKET>` |
+| `iam-client-read-policy.json` | Stories 4-6: read-only access for the dashboard and replay client to fetch captures (`s3:GetObject`) and list them for the Saved captures box (`s3:ListBucket`, limited to the `captures/` prefix). IoT `Connect`/`Subscribe`/`Receive` is granted separately, by the IoT policy on the dashboard's certificate. | `<BUCKET>` |
 | `s3-notification.json` | Story 3: triggers the `capture-notifier` Lambda on new `.ply` objects under `captures/`. S3 must first be allowed to invoke the Lambda (step 5). | `<REGION>`, `<ACCOUNT_ID>` |
 
 ```bash
