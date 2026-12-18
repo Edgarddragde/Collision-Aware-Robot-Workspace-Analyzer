@@ -5,6 +5,7 @@ import java.awt.Font;
 import java.awt.FlowLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.ExecutionException;
 import javax.swing.JFrame;
@@ -14,6 +15,8 @@ import javax.swing.JComboBox;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
+import javax.swing.JFileChooser;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Box;
@@ -25,6 +28,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 
 /** Displays captures, robot state, and proximity warnings in a Swing dashboard. */
 public class DashBoard {
+    private static final String DEFAULT_ROBOT_SESSION_ID = "611204bfe5";
     private final JFrame window = new JFrame("Point Cloud");
     private final JLabel status = new JLabel("Enter a run ID to retrieve a capture.");
     private final PointCloudView view = new PointCloudView();
@@ -38,7 +42,21 @@ public class DashBoard {
     private PointCloud sourceCloud;
     private CameraTransform cameraTransform = CameraTransform.identity();
     private boolean robotPoseReceived;
-    private final JComboBox<String> source = new JComboBox<>(new String[] {"AWS S3", "Live AWS"});
+    private static final int REPLAY_SOURCE = 2;
+    private final JComboBox<String> source = new JComboBox<>(new String[] {"AWS S3", "Live AWS", "Replay recording"});
+    private FrameRecording recording;
+    private String recordingName;
+    private int replayIndex;
+    private boolean replayPlaying;
+    private final javax.swing.Timer replayTimer = new javax.swing.Timer(100, event -> advanceReplay());
+    private final JLabel replayStatus = new JLabel("No recording loaded");
+    private final JButton playPause = new JButton("Play");
+    private final JButton stepFrame = new JButton("Step");
+    private final JCheckBox loopReplay = new JCheckBox("Loop", true);
+    private FrameRecorder recorder;
+    private String latestRobotPose;
+    private final JToggleButton recordToggle = new JToggleButton("Record frames");
+    private final JLabel recordStatus = new JLabel("Not recording");
     private long latestRequest;
     private CaptureSubscriber subscriber;
     private RobotStateSubscriber robotSubscriber;
@@ -56,6 +74,7 @@ public class DashBoard {
                 DashBoard dashboard = new DashBoard();
                 dashboard.window.setVisible(true);
                 if (args.length > 0 && args[0].equals("--aws")) dashboard.enableLive();
+                else if (args.length > 1 && args[0].equals("--replay")) dashboard.startReplay(Path.of(args[1]));
             } catch (Exception e) {
                 javax.swing.JOptionPane.showMessageDialog(null, e.getMessage(), "Dashboard error", javax.swing.JOptionPane.ERROR_MESSAGE);
             }
@@ -152,7 +171,22 @@ public class DashBoard {
         connectRobot.addActionListener(event -> connectRobot());
         sidebar.add(card("Robot arm", panelColor, robotStatus, robotJoints, connectRobot));
         sidebar.add(Box.createVerticalStrut(12));
-        sidebar.add(card("Capture", panelColor, captureDetails));
+        recordStatus.setForeground(muted);
+        styleButton(recordToggle);
+        recordToggle.addActionListener(event -> { if (recordToggle.isSelected()) startRecording(); else stopRecording(); });
+        sidebar.add(card("Capture", panelColor, captureDetails, recordToggle, recordStatus));
+        sidebar.add(Box.createVerticalStrut(12));
+        replayStatus.setForeground(textColor);
+        loopReplay.setOpaque(false);
+        loopReplay.setForeground(textColor);
+        styleButton(playPause); styleButton(stepFrame);
+        playPause.addActionListener(event -> { if (replayPlaying) pauseReplay(); else playReplay(); });
+        stepFrame.addActionListener(event -> stepReplay());
+        JPanel replayButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        replayButtons.setOpaque(false);
+        replayButtons.add(playPause); replayButtons.add(stepFrame); replayButtons.add(loopReplay);
+        updateReplayControls();
+        sidebar.add(card("Replay", panelColor, replayStatus, replayButtons));
         sidebar.add(Box.createVerticalStrut(12));
         JTextField[] regionInputs = new JTextField[6];
         double[] bounds = {cameraRegion.getXMin(), cameraRegion.getXMax(), cameraRegion.getYMin(),
@@ -257,16 +291,25 @@ public class DashBoard {
         root.add(sidebar, BorderLayout.EAST);
         source.addActionListener(event -> {
             boolean live = source.getSelectedIndex() == 1;
-            input.setEnabled(!live);
+            boolean replaySource = source.getSelectedIndex() == REPLAY_SOURCE;
+            input.setEnabled(!live && !replaySource);
             retrieve.setEnabled(!live);
+            inputLabel.setVisible(!replaySource);
+            input.setVisible(!replaySource);
+            retrieve.setText(replaySource ? "Open recording..." : "Retrieve");
+            if (!replaySource) pauseReplay();
             if (live) enableLive();
             else {
                 liveMode = false;
                 latestRequest++;
-                status.setText("Enter a run ID to retrieve a capture.");
+                status.setText(replaySource ? "Choose a .jsonl frame recording to replay." : "Enter a run ID to retrieve a capture.");
             }
         });
         retrieve.addActionListener(event -> {
+            if (source.getSelectedIndex() == REPLAY_SOURCE) {
+                chooseRecording();
+                return;
+            }
             String id = input.getText().trim();
             if (id.isEmpty()) {
                 status.setText("Enter a run ID.");
@@ -284,6 +327,9 @@ public class DashBoard {
                 }
                 if (robotSubscriber != null) {
                     try { robotSubscriber.close(); } catch (Exception ignored) { }
+                }
+                if (recorder != null) {
+                    try { recorder.close(); } catch (Exception ignored) { }
                 }
             }
         });
@@ -325,6 +371,7 @@ public class DashBoard {
             }
             robotJoints.setText(joints.append("</html>").toString());
             robotPoseReceived = true;
+            latestRobotPose = message;
             robotStatus.setText("Robot: arm tracking (shared axes assumed)");
             updateWarning();
         } catch (Exception e) {
@@ -395,20 +442,174 @@ public class DashBoard {
             protected void done() {
                 if (request != latestRequest) return;
                 try {
-                    PointCloud cloud = get();
-                    if (cloud.size() == 0) throw new IllegalArgumentException("The point cloud is empty");
-                    PointCloud transformed = cloud.transform(cameraTransform).toMillimetres();
-                    sourceCloud = cloud;
-                    currentCloud = transformed;
-                    viewTitle.setText("Run " + runId);
-                    captureDetails.setText("<html>Run: " + escapeHtml(runId) + "<br>Points: " + cloud.size() + "</html>");
-                    view.setPointCloud(currentCloud);
-                    updateWarning();
+                    showCloud("Run " + runId, "Run: " + escapeHtml(runId), get());
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt(); status.setText("Loading was interrupted");
                 } catch (Exception e) { status.setText("Could not load or display capture: " + causeMessage(e)); }
             }
         }.execute();
+    }
+
+    /** Displays a metre-based camera cloud, re-runs the proximity check and records it if recording. */
+    private void showCloud(String title, String detailsHtml, PointCloud cloud) {
+        if (cloud.size() == 0) throw new IllegalArgumentException("The point cloud is empty");
+        PointCloud transformed = cloud.transform(cameraTransform).toMillimetres();
+        sourceCloud = cloud;
+        currentCloud = transformed;
+        viewTitle.setText(title);
+        captureDetails.setText("<html>" + detailsHtml + "<br>Points: " + cloud.size() + "</html>");
+        view.setPointCloud(currentCloud);
+        updateWarning();
+        recordFrame(cloud);
+    }
+
+    // ---- Replay of JSON Lines frame recordings ----
+
+    private void chooseRecording() {
+        Path recordings = Path.of("recordings");
+        JFileChooser chooser = new JFileChooser(Files.isDirectory(recordings) ? recordings.toFile() : Path.of("").toAbsolutePath().toFile());
+        chooser.setFileFilter(new FileNameExtensionFilter("Frame recordings (JSON Lines)", "jsonl"));
+        if (chooser.showOpenDialog(window) == JFileChooser.APPROVE_OPTION) startReplay(chooser.getSelectedFile().toPath());
+    }
+
+    private void startReplay(Path path) {
+        if (source.getSelectedIndex() != REPLAY_SOURCE) source.setSelectedIndex(REPLAY_SOURCE);
+        pauseReplay();
+        long request = ++latestRequest;
+        String name = path.getFileName().toString();
+        status.setText("Loading recording " + name + "...");
+        new SwingWorker<FrameRecording, Void>() {
+            protected FrameRecording doInBackground() throws Exception { return FrameRecording.read(path); }
+            protected void done() {
+                if (request != latestRequest) return;
+                try {
+                    recording = get();
+                    recordingName = name;
+                    replayIndex = 0;
+                    showReplayFrame();
+                    playReplay();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt(); status.setText("Loading was interrupted");
+                } catch (Exception e) {
+                    status.setText("Could not load recording: " + causeMessage(e));
+                } finally { updateReplayControls(); }
+            }
+        }.execute();
+    }
+
+    private void playReplay() {
+        if (recording == null) return;
+        if (!loopReplay.isSelected() && replayIndex >= recording.size() - 1 && recording.size() > 1) {
+            replayIndex = 0; // finished: start over from the first frame
+            showReplayFrame();
+        }
+        replayPlaying = true;
+        scheduleNextFrame();
+        updateReplayControls();
+    }
+
+    private void pauseReplay() {
+        replayPlaying = false;
+        replayTimer.stop();
+        updateReplayControls();
+    }
+
+    private void stepReplay() {
+        if (recording == null) return;
+        pauseReplay();
+        replayIndex = (replayIndex + 1) % recording.size();
+        showReplayFrame();
+    }
+
+    /** Timer tick while playing: show the next frame, wrapping or stopping at the end. */
+    private void advanceReplay() {
+        if (recording == null || !replayPlaying) return;
+        if (replayIndex + 1 < recording.size()) replayIndex++;
+        else if (loopReplay.isSelected()) replayIndex = 0;
+        else { pauseReplay(); return; }
+        showReplayFrame();
+        scheduleNextFrame();
+    }
+
+    /** Waits the recorded gap between this frame and the next, so playback runs at capture speed. */
+    private void scheduleNextFrame() {
+        if (!replayPlaying || recording == null) return;
+        long gap = replayIndex + 1 < recording.size()
+            ? recording.get(replayIndex + 1).timestampMs() - recording.get(replayIndex).timestampMs() : 100;
+        replayTimer.setRepeats(false);
+        replayTimer.setInitialDelay((int) Math.max(1, Math.min(5000, gap)));
+        replayTimer.restart();
+    }
+
+    private void showReplayFrame() {
+        FrameRecording.Frame frame = recording.get(replayIndex);
+        try {
+            if (frame.robotPose() != null) updateRobotPose(frame.robotPose());
+            showCloud(recordingName + " · frame " + frame.index(), "Recording: " + escapeHtml(recordingName), frame.cloud());
+        } catch (Exception e) {
+            status.setText("Frame " + frame.index() + " could not be shown: " + e.getMessage());
+        }
+        long start = recording.get(0).timestampMs();
+        replayStatus.setText(String.format(java.util.Locale.ROOT, "Frame %d / %d  ·  %.1f s / %.1f s",
+            replayIndex + 1, recording.size(), (frame.timestampMs() - start) / 1000.0, recording.durationMs() / 1000.0));
+    }
+
+    private void updateReplayControls() {
+        playPause.setEnabled(recording != null);
+        stepFrame.setEnabled(recording != null);
+        playPause.setText(replayPlaying ? "Pause" : "Play");
+    }
+
+    // ---- Recording displayed frames to JSON Lines ----
+
+    private void startRecording() {
+        Path dir = Path.of("recordings");
+        String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+        JFileChooser chooser = new JFileChooser(Files.isDirectory(dir) ? dir.toFile() : Path.of("").toAbsolutePath().toFile());
+        chooser.setFileFilter(new FileNameExtensionFilter("Frame recordings (JSON Lines)", "jsonl"));
+        chooser.setSelectedFile(new java.io.File("session-" + stamp + ".jsonl"));
+        if (chooser.showSaveDialog(window) != JFileChooser.APPROVE_OPTION) { recordToggle.setSelected(false); return; }
+        Path path = chooser.getSelectedFile().toPath();
+        if (!path.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".jsonl"))
+            path = path.resolveSibling(path.getFileName() + ".jsonl");
+        if (Files.exists(path) && javax.swing.JOptionPane.showConfirmDialog(window, "Overwrite " + path.getFileName() + "?",
+                "Record frames", javax.swing.JOptionPane.YES_NO_OPTION) != javax.swing.JOptionPane.YES_OPTION) {
+            recordToggle.setSelected(false);
+            return;
+        }
+        try {
+            recorder = new FrameRecorder(path);
+            recordToggle.setText("Stop recording");
+            recordStatus.setForeground(new Color(255, 130, 115));
+            recordStatus.setText("<html>● Recording to " + escapeHtml(path.getFileName().toString()) + "<br>0 frames</html>");
+        } catch (Exception e) {
+            recordToggle.setSelected(false);
+            recordStatus.setText("Could not start recording: " + e.getMessage());
+        }
+    }
+
+    private void stopRecording() {
+        recordToggle.setSelected(false);
+        recordToggle.setText("Record frames");
+        recordStatus.setForeground(new Color(168, 180, 192));
+        if (recorder == null) return;
+        int frames = recorder.frameCount();
+        try { recorder.close(); recordStatus.setText("Saved " + frames + " frames"); }
+        catch (Exception e) { recordStatus.setText("Recording may be incomplete: " + e.getMessage()); }
+        recorder = null;
+    }
+
+    private void recordFrame(PointCloud cloud) {
+        if (recorder == null) return;
+        try {
+            recorder.append(cloud, latestRobotPose);
+            String text = recordStatus.getText();
+            recordStatus.setText(text.substring(0, text.lastIndexOf("<br>") + 4) + recorder.frameCount() + " frames</html>");
+        } catch (Exception e) {
+            String message = e.getMessage();
+            stopRecording();
+            recordStatus.setText("Recording stopped: " + message);
+        }
     }
 
     private static JPanel card(String title, Color color, java.awt.Component... components) {

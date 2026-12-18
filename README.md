@@ -115,6 +115,38 @@ set -a; source .env; set +a   # load into the current shell
 
 Check before committing: `git status` should never list `.env`, `*.pem`, `*.key`, or `certs/`.
 
+## Record and replay frame streams
+
+The dashboard can replay a recorded stream of point-cloud frames instead of a live camera,
+and record what it shows so a session can be replayed later. Neither needs AWS.
+
+**Format:** JSON Lines, one frame per line, coordinates in metres in the camera frame:
+
+```json
+{"frame":0,"timestamp_ms":0,"points":[[x,y,z,r,g,b], ...],"robot_pose":{...}}
+```
+
+Values after `x,y,z` (such as RGB) are ignored. `robot_pose` is optional; when it is present,
+replay drives the arm overlay with it. The synthetic RealSense dataset
+(`realsense_stream.jsonl`: 60 frames at 10 Hz, a yellow box moving past two static boxes)
+uses this format.
+
+- **Replay:** choose **Replay recording** under *Load a capture* and open a `.jsonl` file, or
+  start the dashboard with `--replay path/to/stream.jsonl`. Frames play at their recorded
+  timing. Use Play/Pause, Step, and Loop in the *Replay* card. Each frame goes through the
+  camera transform and warning-region check just like a live capture.
+- **Record:** press **Record frames** in the *Capture* card and choose a file (the default
+  name is `session-<date>.jsonl`). Every cloud the dashboard displays after that is appended,
+  with the latest robot pose, until you press **Stop recording**. Captures from S3,
+  live AWS or a replay can all be recorded. Recordings store the raw camera-frame points,
+  so a different camera transform or warning region can be applied when you replay one.
+  Put them in `recordings/` (gitignored), which the file choosers open by default.
+
+The RealSense dataset uses camera axes with Y pointing down. With the default identity
+transform, a warning region of `X 0.4–0.9, Y 0.3–0.75, Z 1.2–1.7` flags the yellow box while
+it is on the right of the frame and clears when it moves away. If you tick *Camera uses Y down*,
+use `Y −0.75 to −0.3` instead.
+
 ## Backlog
 
 Stories are tracked in [GitHub Issues](../../issues):
