@@ -16,7 +16,7 @@ render the capture and warn when observed points enter a configured region.
 
 ## Code
 Here are the directories that were created and who worked on what. 
-### Edgar:
+### Edgard:
 - [`capture/`](capture/README.md) — C++ / OpenCV camera capture and point-cloud
   reconstruction (story 1), with calibration and outlier removal.
 - [`aws/`](aws/README.md) — Java module for S3 upload (story 2) and the IoT Core
@@ -30,24 +30,31 @@ The original proposal this architecture follows is
 
 ## Accomplishments and Stories
 [Story 1](#1) — **IMPLEMENTED**
-I built the C++/OpenCV capture pipeline, which turns a sequence of camera images into a 3D point cloud saved as a PLY file. 
+Edgard built the C++/OpenCV capture pipeline, which turns a sequence of camera images into a 3D point cloud saved as a PLY file. 
 It also does camera calibration and removes outlier points, and it comes with tests, a sample cloud, 
 and a real iPhone capture used as a test fixture.
 
 [Story 2](#2) — **IMPLEMENTED**
-I wrote and deployed the Java S3 uploader, 
+Edgard wrote and deployed the Java S3 uploader, 
 which saves each capture to S3 under its run ID. 
 I also set up the IAM policies and the .env secrets template it needs.
 
 [Story 3](#3) — **IMPLEMENTED**
-I built and deployed the Lambda that runs when a new capture lands in S3. 
+Edgard built and deployed the Lambda that runs when a new capture lands in S3. 
 It sends an MQTT message through AWS IoT Core so the dashboard knows a  new capture is ready.
 
 [Story 4](#4) — **IMPLEMENTED**
+Juan built the Java/Swing dashboard. It listens for new-capture messages from AWS IoT Core (MQTT), 
+downloads the capture from S3, and draws the point cloud in 3D. 
+He also wrote the Python LiDAR scanner script, which takes scans and uploads them to the S3 bucket.
 
 [Story 5](#5) — **IMPLEMENTED**
+Juan built the warning-region feature, which finds points inside a set region and highlights them on the dashboard. 
+Users can change the warning area and the camera position from the dashboard, so the point cloud lines up correctly with the robot arm.
 
 [Story 6](#6) — **IMPLEMENTED**
+Juan built the replay client, which loads any past capture from S3 by its run ID. It shows the capture using the same warning-region settings as the live view.
+
 ## Build/Configure/Deploy
 Clone the repo. If using VS code create a .vscode directory that has launch.json. 
 
