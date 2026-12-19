@@ -30,10 +30,18 @@ The original proposal this architecture follows is
 
 ## Accomplishments and Stories
 [Story 1](#1) — **IMPLEMENTED**
+I built the C++/OpenCV capture pipeline, which turns a sequence of camera images into a 3D point cloud saved as a PLY file. 
+It also does camera calibration and removes outlier points, and it comes with tests, a sample cloud, 
+and a real iPhone capture used as a test fixture.
 
 [Story 2](#2) — **IMPLEMENTED**
+I wrote and deployed the Java S3 uploader, 
+which saves each capture to S3 under its run ID. 
+I also set up the IAM policies and the .env secrets template it needs.
 
 [Story 3](#3) — **IMPLEMENTED**
+I built and deployed the Lambda that runs when a new capture lands in S3. 
+It sends an MQTT message through AWS IoT Core so the dashboard knows a  new capture is ready.
 
 [Story 4](#4) — **IMPLEMENTED**
 
